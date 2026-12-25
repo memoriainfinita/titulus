@@ -6,5 +6,5 @@ allowBuilds:
   unrs-resolver: true
 # tessellae is not on npm: its packages come from vendor/, and ask for each other by name.
 overrides:
-  "@tessellae/core": "file:vendor/tessellae-core-0.2.0-f97730a.tgz"
-  "@tessellae/dom": "file:vendor/tessellae-dom-0.2.0-f97730a.tgz"
+  "@tessellae/core": "file:vendor/tessellae-core-0.2.1.tgz"
+  "@tessellae/dom": "file:vendor/tessellae-dom-0.2.1.tgz"

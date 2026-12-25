@@ -5,8 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@tessellae/core': file:vendor/tessellae-core-0.2.0-f97730a.tgz
-  '@tessellae/dom': file:vendor/tessellae-dom-0.2.0-f97730a.tgz
+  '@tessellae/core': file:vendor/tessellae-core-0.2.1.tgz
+  '@tessellae/dom': file:vendor/tessellae-dom-0.2.1.tgz
 
 importers:
 
@@ -70,14 +70,14 @@ importers:
         specifier: ^1.2.7
         version: 1.2.10(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tessellae/core':
-        specifier: file:vendor/tessellae-core-0.2.0-f97730a.tgz
-        version: file:vendor/tessellae-core-0.2.0-f97730a.tgz
+        specifier: file:vendor/tessellae-core-0.2.1.tgz
+        version: file:vendor/tessellae-core-0.2.1.tgz
       '@tessellae/dom':
-        specifier: file:vendor/tessellae-dom-0.2.0-f97730a.tgz
-        version: file:vendor/tessellae-dom-0.2.0-f97730a.tgz
+        specifier: file:vendor/tessellae-dom-0.2.1.tgz
+        version: file:vendor/tessellae-dom-0.2.1.tgz
       '@tessellae/react':
-        specifier: file:vendor/tessellae-react-0.2.0-f97730a.tgz
-        version: file:vendor/tessellae-react-0.2.0-f97730a.tgz(@tessellae/core@file:vendor/tessellae-core-0.2.0-f97730a.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.2.0-f97730a.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: file:vendor/tessellae-react-0.2.1.tgz
+        version: file:vendor/tessellae-react-0.2.1.tgz(@tessellae/core@file:vendor/tessellae-core-0.2.1.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.2.1.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tiptap/core':
         specifier: ^3.27.1
         version: 3.27.1(@tiptap/pm@3.27.1)
@@ -1292,20 +1292,20 @@ packages:
   '@tailwindcss/postcss@4.3.1':
     resolution: {integrity: sha512-dNJuNbdEJT/SWRuXTYP1WSamelsz3ztkUsdtWQPjrexysrTpaEPM40P/71knXiXLYEojqPOEGitVLLpPMS5T6A==}
 
-  '@tessellae/core@file:vendor/tessellae-core-0.2.0-f97730a.tgz':
-    resolution: {integrity: sha512-deor0WuDU7kHq1i/08tXwVloixW8ApbsB1icQSeUYVbZnz6JIXXObse7ZAwmplvrI9nA6q8lj5uVjkrcffuhZQ==, tarball: file:vendor/tessellae-core-0.2.0-f97730a.tgz}
-    version: 0.2.0
+  '@tessellae/core@file:vendor/tessellae-core-0.2.1.tgz':
+    resolution: {integrity: sha512-FVBmFyIrAT3RNlkQW+1d0Q5gmgBfIQpoeMLJ/Swrbd2Eow1q3u9gKerr5J6CZ+L35qN4d1S0SoH7XjUR7qj9jw==, tarball: file:vendor/tessellae-core-0.2.1.tgz}
+    version: 0.2.1
 
-  '@tessellae/dom@file:vendor/tessellae-dom-0.2.0-f97730a.tgz':
-    resolution: {integrity: sha512-hAseU7btG2/xNi3gbvVktnwNMuIMfMWT2wf11W4/NHyU4eQynTW5ySuMiqrnxTNQFhk6Qf9uIzE9H5KBdVpRyw==, tarball: file:vendor/tessellae-dom-0.2.0-f97730a.tgz}
-    version: 0.2.0
+  '@tessellae/dom@file:vendor/tessellae-dom-0.2.1.tgz':
+    resolution: {integrity: sha512-wCYa1nv7wwfrZiJacLbcMTFi45BsKHeDpBbl3I7qD1OxBus2KDRktJc0ARrUdULVzEXsnhxsOX0EIsa6CLPXgQ==, tarball: file:vendor/tessellae-dom-0.2.1.tgz}
+    version: 0.2.1
 
-  '@tessellae/react@file:vendor/tessellae-react-0.2.0-f97730a.tgz':
-    resolution: {integrity: sha512-M6TBKoKcdRYJ15uoBLUMpJHi/f5Hxayv0FkO0UiF8svS04N7YoXBD+G5NxIaa3D+fZ0sdSPgz8gmdX5qQJM7rA==, tarball: file:vendor/tessellae-react-0.2.0-f97730a.tgz}
-    version: 0.2.0
+  '@tessellae/react@file:vendor/tessellae-react-0.2.1.tgz':
+    resolution: {integrity: sha512-PUG70etqyDUfImVIuFkDChUDRm2IpnK0X/roQJOidsPEptpVZqNBtY45V6TPj5sX7AnoJ9aP19LIq41ZSz19HA==, tarball: file:vendor/tessellae-react-0.2.1.tgz}
+    version: 0.2.1
     peerDependencies:
-      '@tessellae/core': 0.2.0
-      '@tessellae/dom': 0.2.0
+      '@tessellae/core': 0.2.1
+      '@tessellae/dom': 0.2.1
       react: '>=18'
       react-dom: '>=18'
 
@@ -4255,16 +4255,16 @@ snapshots:
       postcss: 8.5.15
       tailwindcss: 4.3.1
 
-  '@tessellae/core@file:vendor/tessellae-core-0.2.0-f97730a.tgz': {}
+  '@tessellae/core@file:vendor/tessellae-core-0.2.1.tgz': {}
 
-  '@tessellae/dom@file:vendor/tessellae-dom-0.2.0-f97730a.tgz':
+  '@tessellae/dom@file:vendor/tessellae-dom-0.2.1.tgz':
     dependencies:
-      '@tessellae/core': file:vendor/tessellae-core-0.2.0-f97730a.tgz
+      '@tessellae/core': file:vendor/tessellae-core-0.2.1.tgz
 
-  '@tessellae/react@file:vendor/tessellae-react-0.2.0-f97730a.tgz(@tessellae/core@file:vendor/tessellae-core-0.2.0-f97730a.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.2.0-f97730a.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@tessellae/react@file:vendor/tessellae-react-0.2.1.tgz(@tessellae/core@file:vendor/tessellae-core-0.2.1.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.2.1.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
-      '@tessellae/core': file:vendor/tessellae-core-0.2.0-f97730a.tgz
-      '@tessellae/dom': file:vendor/tessellae-dom-0.2.0-f97730a.tgz
+      '@tessellae/core': file:vendor/tessellae-core-0.2.1.tgz
+      '@tessellae/dom': file:vendor/tessellae-dom-0.2.1.tgz
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
 
