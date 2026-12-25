@@ -1,5 +1,8 @@
+/* tessellae goes over the reset and under the utilities. */
+@layer theme, base, tessellae, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@tessellae/dom/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -76,6 +79,16 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --tsl-font: var(--font-geist-sans), system-ui, sans-serif;
+  --tsl-bg: var(--card);
+  --tsl-fg: var(--card-foreground);
+  --tsl-header-bg: var(--muted);
+  --tsl-tab-active-bg: var(--card);
+  --tsl-border: var(--border);
+  --tsl-muted: var(--muted-foreground);
+  --tsl-accent: var(--primary);
+  --tsl-focus-color: var(--primary);
+  --tsl-menu-bg: var(--popover);
 }
 
 .dark {
@@ -119,4 +132,19 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* The dock's own texts at the size of the app's; what is inside a panel keeps its own. */
+[data-tsl="dock"] {
+  font-size: 0.875rem;
+}
+.tsl-host {
+  font-size: 1rem;
+}
+.tsl-layout-button {
+  min-block-size: 1.75rem;
+  border-color: var(--border);
+  border-radius: var(--radius-md);
+  font-size: 0.75rem;
+  font-weight: 500;
 }

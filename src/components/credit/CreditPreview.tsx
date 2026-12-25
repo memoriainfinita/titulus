@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
+import { usePanel } from "@tessellae/react"
 import {
   Play,
   Pause,
@@ -67,6 +69,9 @@ export function CreditPreview() {
   const exportStageRef = React.useRef<HTMLDivElement>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const [scale, setScale] = React.useState(1)
+  // The window the panel is in: the main one, or a separate one of the dock.
+  const [win, setWin] = React.useState<Window>(() => window)
+  usePanel({ onAfterMove: () => setWin(stageAreaRef.current?.ownerDocument.defaultView ?? window) })
   const [exportOpen, setExportOpen] = React.useState(false)
   const [exportProgress, setExportProgress] = React.useState<number | null>(null)
   const [measuredDuration, setMeasuredDuration] = React.useState(10)
@@ -197,7 +202,7 @@ export function CreditPreview() {
       const scaleX = cw / config.stageWidth
       const scaleY = ch / config.stageHeight
       // In fullscreen the stage grows to fit the screen; in the editor it never upscales.
-      const s = Math.min(scaleX, scaleY, document.fullscreenElement ? Infinity : 1)
+      const s = Math.min(scaleX, scaleY, win.document.fullscreenElement ? Infinity : 1)
       setScale(s)
     }
     updateScale()
@@ -206,12 +211,12 @@ export function CreditPreview() {
     if (stageAreaRef.current) {
       ro.observe(stageAreaRef.current)
     }
-    window.addEventListener("resize", updateScale)
+    win.addEventListener("resize", updateScale)
     return () => {
-      window.removeEventListener("resize", updateScale)
+      win.removeEventListener("resize", updateScale)
       ro.disconnect()
     }
-  }, [config.stageWidth, config.stageHeight, isFullscreen])
+  }, [config.stageWidth, config.stageHeight, isFullscreen, win])
 
   // Auto-start playing on mount
   React.useEffect(() => {
@@ -228,21 +233,25 @@ export function CreditPreview() {
       setPlaying(next)
       if (next) setManualSeek(null)
     }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [setPlaying])
+    // The main window always, for the other panels, and the preview's own.
+    const windows = new Set([window, win])
+    windows.forEach((w) => w.addEventListener("keydown", onKey))
+    return () => windows.forEach((w) => w.removeEventListener("keydown", onKey))
+  }, [setPlaying, win])
 
   // Fullscreen change detection
   React.useEffect(() => {
     const handler = () => {
-      if (!document.fullscreenElement) setFullscreen(false)
+      if (!win.document.fullscreenElement) setFullscreen(false)
     }
-    document.addEventListener("fullscreenchange", handler)
-    return () => document.removeEventListener("fullscreenchange", handler)
-  }, [setFullscreen])
+    // Going to another window leaves fullscreen, and that window says nothing.
+    handler()
+    win.document.addEventListener("fullscreenchange", handler)
+    return () => win.document.removeEventListener("fullscreenchange", handler)
+  }, [setFullscreen, win])
 
   const toggleFullscreen = async () => {
-    if (!document.fullscreenElement) {
+    if (!win.document.fullscreenElement) {
       try {
         // Fullscreen goes on the stage's container: the browser forces the fullscreen
         // element to the screen size, which would re-lay the stage out at the screen's ratio.
@@ -252,7 +261,7 @@ export function CreditPreview() {
         toast.error("No se pudo activar pantalla completa")
       }
     } else {
-      await document.exitFullscreen()
+      await win.document.exitFullscreen()
       setFullscreen(false)
     }
   }
@@ -285,8 +294,8 @@ export function CreditPreview() {
   return (
     <div className="flex flex-col h-full">
       {/* Top bar */}
-      <div className="flex items-center justify-between gap-2 p-3 border-b">
-        <div className="flex items-center gap-2 flex-1 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-b">
+        <div className="flex items-center gap-2 flex-1 min-w-48">
           <Eye className="h-4 w-4 text-muted-foreground shrink-0" />
           <Input
             value={projectName}
@@ -411,7 +420,7 @@ export function CreditPreview() {
       </div>
 
       {/* Controls */}
-      <div className="flex items-center justify-center gap-2 p-3 border-t bg-background">
+      <div className="flex flex-wrap items-center justify-center gap-2 p-3 border-t bg-background">
         <Button
           size="sm"
           variant={isPlaying ? "default" : "outline"}
@@ -461,45 +470,57 @@ export function CreditPreview() {
         </Button>
       </div>
 
-      {/* Hidden export stage at full resolution (offscreen but rendered) */}
-      <div
-        aria-hidden
-        style={{
-          position: "fixed",
-          left: `-${config.stageWidth + 100}px`,
-          top: 0,
-          width: `${config.stageWidth}px`,
-          height: `${config.stageHeight}px`,
-          pointerEvents: "none",
-          // Keep visible (opacity 1) so html-to-image can capture it correctly
-          // but moved offscreen so the user doesn't see it
-          opacity: 1,
-          zIndex: -1,
-        }}
-      >
-        <div ref={exportStageRef} style={{ width: "100%", height: "100%" }}>
-          {config.mode === "scroll" ? (
-            <ScrollCredits
-              items={items}
-              config={config}
-              isPlaying={false}
-              restartKey={previewKey}
-              manualProgress={exportProgress}
-              onDurationChange={setMeasuredDuration}
-              virtualize
-            />
-          ) : (
-            <AppearingCredits
-              items={items}
-              config={config}
-              isPlaying={false}
-              restartKey={previewKey}
-              manualProgress={exportProgress}
-              onDurationChange={setMeasuredDuration}
-            />
-          )}
-        </div>
-      </div>
+      {/* A separate window cannot bring the main one to the front. */}
+      {exportOpen && win !== window && (
+        <p role="status" className="px-3 pb-3 text-center text-xs text-muted-foreground">
+          La exportación se abre en la ventana principal.
+        </p>
+      )}
+
+      {/* Hidden export stage at full resolution (offscreen but rendered). In the
+          body, not in the panel: the dock does not paint hidden panels, and the
+          export must not depend on where this one is. */}
+      {createPortal(
+        <div
+          aria-hidden
+          style={{
+            position: "fixed",
+            left: `-${config.stageWidth + 100}px`,
+            top: 0,
+            width: `${config.stageWidth}px`,
+            height: `${config.stageHeight}px`,
+            pointerEvents: "none",
+            // Keep visible (opacity 1) so html-to-image can capture it correctly
+            // but moved offscreen so the user doesn't see it
+            opacity: 1,
+            zIndex: -1,
+          }}
+        >
+          <div ref={exportStageRef} style={{ width: "100%", height: "100%" }}>
+            {config.mode === "scroll" ? (
+              <ScrollCredits
+                items={items}
+                config={config}
+                isPlaying={false}
+                restartKey={previewKey}
+                manualProgress={exportProgress}
+                onDurationChange={setMeasuredDuration}
+                virtualize
+              />
+            ) : (
+              <AppearingCredits
+                items={items}
+                config={config}
+                isPlaying={false}
+                restartKey={previewKey}
+                manualProgress={exportProgress}
+                onDurationChange={setMeasuredDuration}
+              />
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {/* Export dialog */}
       <ExportDialog

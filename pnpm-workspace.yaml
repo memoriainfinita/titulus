@@ -4,3 +4,7 @@ allowBuilds:
   es5-ext: true
   sharp: true
   unrs-resolver: true
+# tessellae is not on npm: its packages come from vendor/, and ask for each other by name.
+overrides:
+  "@tessellae/core": "file:vendor/tessellae-core-0.1.0.tgz"
+  "@tessellae/dom": "file:vendor/tessellae-dom-0.1.0.tgz"

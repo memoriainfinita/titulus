@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@tessellae/core': file:vendor/tessellae-core-0.1.0.tgz
+  '@tessellae/dom': file:vendor/tessellae-dom-0.1.0.tgz
+
 importers:
 
   .:
@@ -65,6 +69,15 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: ^1.2.7
         version: 1.2.10(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@tessellae/core':
+        specifier: file:vendor/tessellae-core-0.1.0.tgz
+        version: file:vendor/tessellae-core-0.1.0.tgz
+      '@tessellae/dom':
+        specifier: file:vendor/tessellae-dom-0.1.0.tgz
+        version: file:vendor/tessellae-dom-0.1.0.tgz
+      '@tessellae/react':
+        specifier: file:vendor/tessellae-react-0.1.0.tgz
+        version: file:vendor/tessellae-react-0.1.0.tgz(@tessellae/core@file:vendor/tessellae-core-0.1.0.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.1.0.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tiptap/core':
         specifier: ^3.27.1
         version: 3.27.1(@tiptap/pm@3.27.1)
@@ -125,9 +138,6 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.2.7(react@19.2.7)
-      react-resizable-panels:
-        specifier: ^3.0.3
-        version: 3.0.6(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       sharp:
         specifier: ^0.34.3
         version: 0.34.5
@@ -1281,6 +1291,23 @@ packages:
 
   '@tailwindcss/postcss@4.3.1':
     resolution: {integrity: sha512-dNJuNbdEJT/SWRuXTYP1WSamelsz3ztkUsdtWQPjrexysrTpaEPM40P/71knXiXLYEojqPOEGitVLLpPMS5T6A==}
+
+  '@tessellae/core@file:vendor/tessellae-core-0.1.0.tgz':
+    resolution: {integrity: sha512-wWrBdO5dTx1ZsGBZD0q0nuEK+veXS56HiLjOir6/NHwgiX20/KmmmR1aLRwbXL2OPOiTVuVWLYxbiyCAtAVJRQ==, tarball: file:vendor/tessellae-core-0.1.0.tgz}
+    version: 0.1.0
+
+  '@tessellae/dom@file:vendor/tessellae-dom-0.1.0.tgz':
+    resolution: {integrity: sha512-bSX77WaX8bhYWhe5lsbq42D0nbO3k1YJ1EL9GSRayfDZCNtF3B5l8lkKpq+P56WQSsifjeLS9w9HqmSYIMl59g==, tarball: file:vendor/tessellae-dom-0.1.0.tgz}
+    version: 0.1.0
+
+  '@tessellae/react@file:vendor/tessellae-react-0.1.0.tgz':
+    resolution: {integrity: sha512-dgO9nspyOTPYFNkhp+pyn8XwM5bOq7VEsqXR3eQ1vnBxwjpE8KcS27UsA3sv6eH7CtTt4bOz0k1JdXQ7gvtqoQ==, tarball: file:vendor/tessellae-react-0.1.0.tgz}
+    version: 0.1.0
+    peerDependencies:
+      '@tessellae/core': 0.1.0
+      '@tessellae/dom': 0.1.0
+      react: '>=18'
+      react-dom: '>=18'
 
   '@tiptap/core@3.27.1':
     resolution: {integrity: sha512-rV6Qn4wmC6BxfF+4mu6bqGWj9vA4oXXhsrpXaJL2uhjxeHAGofjwcHof2X84VYzeyXgdlsGmqKie4TAppVXZUQ==}
@@ -2737,12 +2764,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  react-resizable-panels@3.0.6:
-    resolution: {integrity: sha512-b3qKHQ3MLqOgSS+FRYKapNkJZf5EQzuf6+RLiq1/IlTHw99YrZ2NJZLk4hQIzTnnIkRg2LUqyVinu6YWWpUYew==}
-    peerDependencies:
-      react: ^16.14.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc
-      react-dom: ^16.14.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc
 
   react-style-singleton@2.2.3:
     resolution: {integrity: sha512-b6jSvxvVnyptAiLjbkWLE/lOnR4lfTtDAl+eUC7RZy+QQWc6wRzIV2CE6xBuMmDxc2qIihtDCZD5NPOFl7fRBQ==}
@@ -4233,6 +4254,19 @@ snapshots:
       '@tailwindcss/oxide': 4.3.1
       postcss: 8.5.15
       tailwindcss: 4.3.1
+
+  '@tessellae/core@file:vendor/tessellae-core-0.1.0.tgz': {}
+
+  '@tessellae/dom@file:vendor/tessellae-dom-0.1.0.tgz':
+    dependencies:
+      '@tessellae/core': file:vendor/tessellae-core-0.1.0.tgz
+
+  '@tessellae/react@file:vendor/tessellae-react-0.1.0.tgz(@tessellae/core@file:vendor/tessellae-core-0.1.0.tgz)(@tessellae/dom@file:vendor/tessellae-dom-0.1.0.tgz)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+    dependencies:
+      '@tessellae/core': file:vendor/tessellae-core-0.1.0.tgz
+      '@tessellae/dom': file:vendor/tessellae-dom-0.1.0.tgz
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
 
   '@tiptap/core@3.27.1(@tiptap/pm@3.27.1)':
     dependencies:
@@ -5868,11 +5902,6 @@ snapshots:
       use-sidecar: 1.1.3(@types/react@19.2.17)(react@19.2.7)
     optionalDependencies:
       '@types/react': 19.2.17
-
-  react-resizable-panels@3.0.6(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
-    dependencies:
-      react: 19.2.7
-      react-dom: 19.2.7(react@19.2.7)
 
   react-style-singleton@2.2.3(@types/react@19.2.17)(react@19.2.7):
     dependencies:

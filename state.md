@@ -14,7 +14,9 @@
 - Dev server: http://localhost:3000.
 
 ## Arquitectura
-- Layout de 3 paneles (`src/app/page.tsx`): `CreditEditor` (izq), `CreditPreview` (centro), `ConfigPanel` (der).
+- 3 paneles en un dock de tessellae (`src/components/Workspace.tsx`, cargado sin SSR desde `page.tsx`): `CreditEditor` (izq), `CreditPreview` (centro), `InspectorPanel` de `ConfigPanel.tsx` (der). Definición en `src/lib/dock/dock.ts`, textos en `messages-es.ts` (sin nada propio de titulus: sirve para otras apps). La disposición se guarda en su propia base IndexedDB, `titulus-layout`. Por debajo de 900 px, un panel cada vez.
+- tessellae va en `vendor/*.tgz` (0.1.0, commit `54ba1bc`), con `overrides` en `pnpm-workspace.yaml`. Solo la vista previa puede ir a una ventana aparte: los menús y diálogos de Radix se abren en el `body` de la principal.
+- El escenario oculto de exportación cuelga del `body` (portal), no del panel: el dock no pinta los paneles ocultos.
 - Lógica de créditos en `src/lib/credit/` y `src/components/credit/`. Modos: `scroll` y `appearing`.
 - Estado real en cliente con Zustand, persistido en IndexedDB (base `titulus`, clave `titulus-store`) por el adaptador `persistStorage.ts`.
 - Tipo de item `overlay` ("Imagen fija", solo modo scroll): marcador de altura 0 en la lista; aparece cuando el marcador llega al centro del escenario. Lógica pura en `overlay.ts`.
@@ -40,6 +42,9 @@
 - [editor] `CreditPreview.tsx` tiene saltos de línea CRLF y el resto de componentes LF: un script de sustitución exacta con `\n` no casa en ese archivo. Leerlo con `newline=""` y adaptar los saltos al del archivo. Confirmed 2026-09.
 - [export] Límites de WebCodecs medidos en Chrome con Intel HD 530: H.264 por hardware hasta 3840×2160, por software hasta 4096×2160; por encima rechaza con cualquier nivel (5.2 o 6.2), así que WebCodecs y Captura única quedan desactivados. VP9 por software hasta 8192×4320; AV1 por software al menos hasta 11520×7680; HEVC nada. FFmpeg-wasm sí exporta H.264 a 5760×3840 (High, nivel 6.0), a ~2,7 s por frame. Confirmed 2026-09.
 - [export] En el clon de html-to-image, `left` y `marginLeft` pasados en `style` no tienen efecto sobre un nodo absoluto; `position: "static"` sí. Confirmed 2026-09.
+
+- [dock] pnpm en Windows escribe `file:vendor\...` en `package.json` y el lockfile al añadir un `.tgz`, y eso falla en el CI de Linux: cambiarlo a `/` y comprobar con `CI=true pnpm install --frozen-lockfile`. Confirmed 2026-12.
+- [dock] Código que mira el DOM desde la vista previa: usar el `window` del panel, no el global, y nada de `instanceof` (una ventana aparte tiene otras clases). Confirmed 2026-12.
 
 ## History
 - 2026-06-22: extraído tar de z.ai. `.env` corregido (`DATABASE_URL` a `file:./db/custom.db`). Migrado de npm a pnpm. Script `dev` arreglado (quitado `| tee dev.log`). Builds aprobados vía `pnpm-workspace.yaml`. App arrancada OK (HTTP 200). Git iniciado limpio en `app/` (historial z.ai descartado por decisión del usuario). Commit inicial `7e0db66`.
@@ -128,7 +133,13 @@
 - 2026-09-17: escenario de tamaño personalizado, diseño aprobado en el chat. Opción "Personalizado" en el formato, con campos Ancho/Alto en px que se aplican al salir del campo o con Enter, y la proporción equivalente al lado. `stage.ts` con 8 tests (276→284). Tope 3840 subido a 4096 por petición del usuario (DCI 4K). Verificado con playwright (1080×1920 en Captura única y WebCodecs, límites, persistencia al recargar) y por el usuario. Pantallas LED de 5760×3840: solo exportables con FFmpeg (ver Patterns); decidido dejarlo así, sin cambiar el mensaje del diálogo ni el tope.
 - 2026-09-17: workflow de Pages con acciones en versiones node24 (aviso de deprecación de Node 20 en el run): `checkout` v7, `setup-node` v7, `pnpm/action-setup` v6, `upload-pages-artifact` v5, `deploy-pages` v5. `upload-pages-artifact` excluye los dotfiles desde v4, así que lleva `include-hidden-files: true` para conservar `.nojekyll`. Commit `8c82899`. Verificado: run sin avisos, web 200, `.nojekyll` y assets de `_next/` servidos.
 
+- 2026-12-25: rama local `tessellae`: `react-resizable-panels` sustituido por tessellae como primera app de prueba. Comprobado en Chrome y Firefox: mover, flotar, ventana aparte, recarga, pantalla completa, espacio; en Chrome, export de un tramo idéntico píxel a píxel al de `main` (WebCodecs en scroll y aparición, Captura única), también desde la ventana aparte. Sin probar: motor FFmpeg, lector de pantalla, móvil real. Fallo de tessellae abierto: al acoplar una ventana, el panel vecino puede quedar por debajo de su tamaño mínimo (Configuración, 216 px con mínimo 280), también tras recargar.
+
 ## TODO
+
+### Dock tessellae (rama local `tessellae`)
+- [ ] Antes de pasar a `main`: actualizar `vendor/` cuando tessellae corrija el tamaño mínimo del panel vecino al acoplar una ventana, y repetir la prueba (flotar la vista previa y «Acoplar» a 1440 px: Configuración no debe bajar de 280 px).
+- [ ] Si tessellae permite que una ventana aparte cerrada vuelva a su sitio, quitar el `dock.subscribe` de `dock.ts`.
 
 ### Texto rico (2026-07-03)
 - [x] Ejecutar INLINE el plan `docs/superpowers/plans/2026-07-03-rich-text-item.md`. Hecho 2026-07-03 (ver History): 8 tareas TDD, commits `dbb120e`→`05699ac`, suite 207 verde. Verificado en navegador por el usuario ("funciona todo", vía `/credits-rich/` en la VM).

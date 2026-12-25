@@ -20,6 +20,18 @@ describe("isInteractiveTarget", () => {
     el.setAttribute("role", "button")
     expect(isInteractiveTarget(el)).toBe(true)
   })
+  it("returns true for the dock's tabs and separators, not for the app's sliders", () => {
+    const tab = document.createElement("div")
+    tab.setAttribute("role", "tab")
+    expect(isInteractiveTarget(tab)).toBe(true)
+    const separator = document.createElement("div")
+    separator.setAttribute("role", "slider")
+    separator.dataset.tsl = "separator"
+    expect(isInteractiveTarget(separator)).toBe(true)
+    const slider = document.createElement("span")
+    slider.setAttribute("role", "slider")
+    expect(isInteractiveTarget(slider)).toBe(false)
+  })
   it("returns false for a plain div", () => {
     expect(isInteractiveTarget(document.createElement("div"))).toBe(false)
   })

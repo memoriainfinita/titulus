@@ -14,6 +14,12 @@ Abre https://memoriainfinita.github.io/titulus/. Todo se hace en el navegador: e
 
 El nombre del proyecto está arriba, sobre la vista previa, con **Importar** y **Proyecto** (exportar como JSON).
 
+### Mover los paneles
+
+Arrastra la pestaña de un panel para ponerlo al lado de otro, juntarlos en pestañas o dejarlo flotando; arrastra la línea entre dos paneles para cambiar su tamaño. Con el teclado, **Mover…** está en el menú de cada pestaña (clic derecho o Mayús+F10). Desde ahí, la vista previa puede ir también a una **ventana aparte**, por ejemplo en otra pantalla; al cerrarla vuelve a su sitio.
+
+**Disposición**, arriba, guarda disposiciones con nombre, las exporta y vuelve a la de fábrica. La que dejes se conserva en el navegador. En una ventana estrecha o un móvil se ve un panel cada vez, con las pestañas abajo.
+
 ## Elegir el modo
 
 En «Modo de crédito» hay dos estilos:

@@ -1,19 +1,20 @@
 "use client"
 
 import * as React from "react"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
-import { CreditEditor } from "@/components/credit/CreditEditor"
-import { CreditPreview } from "@/components/credit/CreditPreview"
-import { InspectorPanel, PresetBar } from "@/components/credit/ConfigPanel"
+import dynamic from "next/dynamic"
+import { PresetBar } from "@/components/credit/ConfigPanel"
 import { FontLoader } from "@/components/credit/FontManager"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Film, Sparkles } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { useCreditStore } from "@/lib/credit/store"
+
+// The dock reads IndexedDB as soon as it is created: never on the server.
+const Workspace = dynamic(() => import("@/components/Workspace").then((m) => m.Workspace), { ssr: false })
+const WorkspaceLayoutButton = dynamic(
+  () => import("@/components/Workspace").then((m) => m.WorkspaceLayoutButton),
+  { ssr: false },
+)
 
 export default function Home() {
   // Wait for zustand/persist to rehydrate before rendering the editor/preview,
@@ -43,6 +44,7 @@ export default function Home() {
             <span className="text-xs text-muted-foreground">Presets:</span>
           </div>
           <PresetBar />
+          <WorkspaceLayoutButton />
           <ThemeToggle />
           <Badge variant="secondary" className="hidden sm:inline-flex text-xs">
             v1.0
@@ -50,28 +52,8 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Main 3-panel layout */}
       {hasHydrated ? (
-        <ResizablePanelGroup direction="horizontal" className="flex-1">
-          {/* Left: editor */}
-          <ResizablePanel defaultSize={22} minSize={16} maxSize={32} className="bg-card">
-            <CreditEditor />
-          </ResizablePanel>
-
-          <ResizableHandle withHandle />
-
-          {/* Center: preview */}
-          <ResizablePanel defaultSize={48} minSize={30}>
-            <CreditPreview />
-          </ResizablePanel>
-
-          <ResizableHandle withHandle />
-
-          {/* Right: config */}
-          <ResizablePanel defaultSize={30} minSize={22} maxSize={42} className="bg-card">
-            <InspectorPanel />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+        <Workspace />
       ) : (
         <div className="flex-1 flex items-center justify-center text-muted-foreground">
           <Film className="h-5 w-5 animate-pulse" />
