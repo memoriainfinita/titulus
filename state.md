@@ -14,8 +14,8 @@
 - Dev server: http://localhost:3000.
 
 ## Arquitectura
-- 3 paneles en un dock de tessellae (`src/components/Workspace.tsx`, cargado sin SSR desde `page.tsx`): `CreditEditor` (izq), `CreditPreview` (centro), `InspectorPanel` de `ConfigPanel.tsx` (der). Definición en `src/lib/dock/dock.ts`, textos en `messages-es.ts` (sin nada propio de titulus: sirve para otras apps). La disposición se guarda en su propia base IndexedDB, `titulus-layout`. Por debajo de 900 px, un panel cada vez.
-- tessellae va en `vendor/*.tgz` (0.1.0, commit `54ba1bc`), con `overrides` en `pnpm-workspace.yaml`. Solo la vista previa puede ir a una ventana aparte: los menús y diálogos de Radix se abren en el `body` de la principal.
+- 3 paneles en un dock de tessellae (`src/components/Workspace.tsx`, cargado sin SSR desde `page.tsx`): `CreditEditor` (izq), `CreditPreview` (centro), `InspectorPanel` de `ConfigPanel.tsx` (der). Definición en `src/lib/dock/dock.ts`, textos en español de `@tessellae/dom/messages/es`. La disposición se guarda en su propia base IndexedDB, `titulus-layout`. Por debajo de 900 px, un panel cada vez.
+- tessellae va en `vendor/*.tgz` (commit `f97730a`, 0.2.0 más cambios aún sin versión; el commit va en el nombre del archivo), con `overrides` en `pnpm-workspace.yaml`. Solo la vista previa puede ir a una ventana aparte: los menús y diálogos de Radix se abren en el `body` de la principal.
 - El escenario oculto de exportación cuelga del `body` (portal), no del panel: el dock no pinta los paneles ocultos.
 - Lógica de créditos en `src/lib/credit/` y `src/components/credit/`. Modos: `scroll` y `appearing`.
 - Estado real en cliente con Zustand, persistido en IndexedDB (base `titulus`, clave `titulus-store`) por el adaptador `persistStorage.ts`.
@@ -133,13 +133,12 @@
 - 2026-09-17: escenario de tamaño personalizado, diseño aprobado en el chat. Opción "Personalizado" en el formato, con campos Ancho/Alto en px que se aplican al salir del campo o con Enter, y la proporción equivalente al lado. `stage.ts` con 8 tests (276→284). Tope 3840 subido a 4096 por petición del usuario (DCI 4K). Verificado con playwright (1080×1920 en Captura única y WebCodecs, límites, persistencia al recargar) y por el usuario. Pantallas LED de 5760×3840: solo exportables con FFmpeg (ver Patterns); decidido dejarlo así, sin cambiar el mensaje del diálogo ni el tope.
 - 2026-09-17: workflow de Pages con acciones en versiones node24 (aviso de deprecación de Node 20 en el run): `checkout` v7, `setup-node` v7, `pnpm/action-setup` v6, `upload-pages-artifact` v5, `deploy-pages` v5. `upload-pages-artifact` excluye los dotfiles desde v4, así que lleva `include-hidden-files: true` para conservar `.nojekyll`. Commit `8c82899`. Verificado: run sin avisos, web 200, `.nojekyll` y assets de `_next/` servidos.
 
-- 2026-12-25: rama local `tessellae`: `react-resizable-panels` sustituido por tessellae como primera app de prueba. Comprobado en Chrome y Firefox: mover, flotar, ventana aparte, recarga, pantalla completa, espacio; en Chrome, export de un tramo idéntico píxel a píxel al de `main` (WebCodecs en scroll y aparición, Captura única), también desde la ventana aparte. Sin probar: motor FFmpeg, lector de pantalla, móvil real. Fallo de tessellae abierto: al acoplar una ventana, el panel vecino puede quedar por debajo de su tamaño mínimo (Configuración, 216 px con mínimo 280), también tras recargar.
+- 2026-12-25: rama local `tessellae`: `react-resizable-panels` sustituido por tessellae como primera app de prueba. Comprobado en Chrome y Firefox: mover, flotar, ventana aparte, recarga, pantalla completa, espacio; en Chrome, export de un tramo idéntico píxel a píxel al de `main` (WebCodecs en scroll y aparición, Captura única), también desde la ventana aparte. Sin probar: motor FFmpeg, lector de pantalla, móvil real. Después, tessellae a `f97730a`: corrige que al acoplar una ventana el panel vecino quedara por debajo de su mínimo (también en disposiciones ya guardadas), y trae la preferencia `closedWindow: "place"` y el catálogo español, que sustituyen al `dock.subscribe` y a `messages-es.ts` de titulus. Mismas pruebas de export repetidas, idénticas.
 
 ## TODO
 
 ### Dock tessellae (rama local `tessellae`)
-- [ ] Antes de pasar a `main`: actualizar `vendor/` cuando tessellae corrija el tamaño mínimo del panel vecino al acoplar una ventana, y repetir la prueba (flotar la vista previa y «Acoplar» a 1440 px: Configuración no debe bajar de 280 px).
-- [ ] Si tessellae permite que una ventana aparte cerrada vuelva a su sitio, quitar el `dock.subscribe` de `dock.ts`.
+- [ ] Al recargar la app con la vista previa en ventana aparte, vuelve como flotante pequeña con el aviso «Reabrir 1 ventana». Es lo previsto en tessellae; `closedWindow` no lo cubre. Por decidir si se le pide.
 
 ### Texto rico (2026-07-03)
 - [x] Ejecutar INLINE el plan `docs/superpowers/plans/2026-07-03-rich-text-item.md`. Hecho 2026-07-03 (ver History): 8 tareas TDD, commits `dbb120e`→`05699ac`, suite 207 verde. Verificado en navegador por el usuario ("funciona todo", vía `/credits-rich/` en la VM).

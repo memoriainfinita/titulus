@@ -1,11 +1,11 @@
 "use client"
 
+import { es } from "@tessellae/dom/messages/es"
 import { LayoutButton, TessellaeDock } from "@tessellae/react"
 import { CreditEditor } from "@/components/credit/CreditEditor"
 import { CreditPreview } from "@/components/credit/CreditPreview"
 import { InspectorPanel } from "@/components/credit/ConfigPanel"
 import { dock } from "@/lib/dock/dock"
-import { es } from "@/lib/dock/messages-es"
 
 const panels = { credits: CreditEditor, preview: CreditPreview, inspector: InspectorPanel }
 

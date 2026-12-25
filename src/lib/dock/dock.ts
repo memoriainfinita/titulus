@@ -1,6 +1,6 @@
 import { build, createDock, type Where } from "@tessellae/core"
 import { indexedDbStorage, type DomPanelType } from "@tessellae/dom"
-import { es } from "./messages-es"
+import { es } from "@tessellae/dom/messages/es"
 
 // Everywhere but a separate window: their menus and dialogs open in the body of the main one.
 const IN_MAIN_WINDOW: readonly Where[] = ["tabs", "stack", "grid", "documents", "floating", "edge", "sheet"]
@@ -25,6 +25,8 @@ export const dock = createDock({
   // A database of its own: the default one is shared by every app of the origin,
   // and on GitHub Pages all of them have the same.
   storage: indexedDbStorage({ name: "main", database: "titulus-layout" }),
+  // Floating, as it comes by default, the preview is too small to work with.
+  prefs: { closedWindow: "place" },
   mobileName: es.mobile.layoutName,
   // The three panels side by side need 880 px; below that, one at a time.
   widths: [{ id: "phone", max: 899, mobile: true }, { id: "desktop" }],
@@ -48,12 +50,4 @@ export const dock = createDock({
       main: build.tabs(["preview", "credits", "inspector"]),
     },
   ],
-})
-
-// A window that closes comes back floating, too small to work with the preview:
-// put it back in its place. After the DOM layer has finished with the window.
-dock.subscribe((_next, _prev, change) => {
-  if (change.type !== "window.attach") return
-  const { root } = change
-  queueMicrotask(() => dock.dispatch({ type: "window.dock", root }))
 })

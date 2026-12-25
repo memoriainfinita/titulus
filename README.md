@@ -53,7 +53,7 @@ Los builds nativos (sharp, etc.) se autorizan en `pnpm-workspace.yaml` (`allowBu
 ## Estructura
 
 - `src/app/page.tsx`: cabecera y área de trabajo. `src/components/Workspace.tsx` monta los tres paneles (créditos, vista previa y configuración) en un dock de tessellae.
-- `src/lib/dock/`: paneles, disposiciones de fábrica y textos en español del dock. `vendor/`: los paquetes de tessellae.
+- `src/lib/dock/`: paneles y disposiciones de fábrica del dock. `vendor/`: los paquetes de tessellae.
 - `src/components/credit/`: lista, preview, inspector, gestor de fuentes, diálogo de exportación, escenas de scroll y aparición, editor de texto rico.
 - `src/lib/credit/`: tipos, store (Zustand, persistido en localStorage), módulos puros de lógica (geometría de scroll, duraciones, resolvers de estilo, texto rico) y motores de exportación (`useVideoExport.ts` elige entre `webcodecsExport.ts` y la ruta FFmpeg).
 - `src/components/ui/`: componentes de shadcn/ui.
