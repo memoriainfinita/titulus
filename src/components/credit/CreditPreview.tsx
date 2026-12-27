@@ -43,23 +43,27 @@ function SafeMarginsOverlay() {
     </div>
   )
 }
-import { useCreditStore } from "@/lib/credit/store"
+import { undo, useCreditStore } from "@/lib/credit/store"
 import { useShallow } from "zustand/react/shallow"
 import { ScrollCredits } from "./ScrollCredits"
 import { AppearingCredits, getVisibleItems } from "./AppearingCredits"
 import { TimelineBar } from "./TimelineBar"
-import { getAppearItemDuration } from "@/lib/credit/appearing"
+import { getAppearItemDuration, getAppearSlotDuration } from "@/lib/credit/appearing"
 import { scrollProgressForItem, activeItemIndexAtProgress, getScrollDurationSec } from "@/lib/credit/scroll"
 import { resolveOverlay } from "@/lib/credit/overlay"
 import { itemProgressBounds } from "@/lib/credit/timeline"
 import { isInteractiveTarget } from "@/lib/credit/keyboard"
-import { normalizeRange } from "@/lib/credit/exportSettings"
+import { normalizeRange, type PieceTiming } from "@/lib/credit/exportSettings"
+import { safeFileName } from "@/lib/credit/fileName"
+import { useMessages } from "@/lib/i18n"
 import { ExportDialog } from "./ExportDialog"
+import { onUndoKey } from "@/components/HeaderControls"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 
 export function CreditPreview() {
+  const m = useMessages()
   const { items, config, isPlaying, isFullscreen, previewKey, updateConfig, setPlaying, setFullscreen, restartPreview, exportProject, importProject, projectName, setProjectName } = useCreditStore(
     useShallow((s) => ({ items: s.items, config: s.config, isPlaying: s.isPlaying, isFullscreen: s.isFullscreen, previewKey: s.previewKey, updateConfig: s.updateConfig, setPlaying: s.setPlaying, setFullscreen: s.setFullscreen, restartPreview: s.restartPreview, exportProject: s.exportProject, importProject: s.importProject, projectName: s.projectName, setProjectName: s.setProjectName })),
   )
@@ -74,7 +78,7 @@ export function CreditPreview() {
   usePanel({ onAfterMove: () => setWin(stageAreaRef.current?.ownerDocument.defaultView ?? window) })
   const [exportOpen, setExportOpen] = React.useState(false)
   const [exportProgress, setExportProgress] = React.useState<number | null>(null)
-  const [measuredDuration, setMeasuredDuration] = React.useState(10)
+  const [timing, setTiming] = React.useState<PieceTiming>({ play: 10, hold: 0 })
 
   // Timeline state
   const progressRef = React.useRef(0)
@@ -85,12 +89,12 @@ export function CreditPreview() {
   const exportRange = normalizeRange(inPoint, outPoint)
   const markIn = () => {
     const p = manualSeek ?? progressRef.current
-    if (outPoint !== null && p >= outPoint) return void toast.error("La entrada tiene que quedar antes de la salida")
+    if (outPoint !== null && p >= outPoint) return void toast.error(m.inAfterOut)
     setInPoint(p)
   }
   const markOut = () => {
     const p = manualSeek ?? progressRef.current
-    if (inPoint !== null && p <= inPoint) return void toast.error("La salida tiene que quedar después de la entrada")
+    if (inPoint !== null && p <= inPoint) return void toast.error(m.outBeforeIn)
     setOutPoint(p)
   }
   const [currentItemIndex, setCurrentItemIndex] = React.useState(0)
@@ -113,7 +117,7 @@ export function CreditPreview() {
   )
 
   const navBounds = React.useMemo(
-    () => itemProgressBounds(getVisibleItems(items).map((i) => getAppearItemDuration(i, config))),
+    () => itemProgressBounds(getVisibleItems(items).map((i) => getAppearSlotDuration(i, config))),
     [items, config],
   )
   const navCount = navBounds.length
@@ -122,8 +126,10 @@ export function CreditPreview() {
     const b = navBounds[idx]
     if (!b) return
     setPlaying(false)
-    // Land mid-item: robust against float rounding that could fall into the previous item.
-    setManualSeek((b.start + b.end) / 2)
+    // Land with the item whole, just before it starts to leave.
+    const item = getVisibleItems(items)[idx]
+    const settled = (getAppearItemDuration(item, config) / getAppearSlotDuration(item, config)) * 0.999
+    setManualSeek(b.start + (b.end - b.start) * settled)
     setCurrentItemIndex(idx)
   }
 
@@ -236,7 +242,12 @@ export function CreditPreview() {
     // The main window always, for the other panels, and the preview's own.
     const windows = new Set([window, win])
     windows.forEach((w) => w.addEventListener("keydown", onKey))
-    return () => windows.forEach((w) => w.removeEventListener("keydown", onKey))
+    // Undo is heard by the header in the main window.
+    if (win !== window) win.addEventListener("keydown", onUndoKey, true)
+    return () => {
+      windows.forEach((w) => w.removeEventListener("keydown", onKey))
+      if (win !== window) win.removeEventListener("keydown", onUndoKey, true)
+    }
   }, [setPlaying, win])
 
   // Fullscreen change detection
@@ -258,7 +269,7 @@ export function CreditPreview() {
         await stageAreaRef.current?.requestFullscreen()
         setFullscreen(true)
       } catch {
-        toast.error("No se pudo activar pantalla completa")
+        toast.error(m.fullscreenFailed)
       }
     } else {
       await win.document.exitFullscreen()
@@ -272,10 +283,10 @@ export function CreditPreview() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `${projectName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}.json`
+    a.download = `${safeFileName(projectName)}.json`
     a.click()
     URL.revokeObjectURL(url)
-    toast.success("Proyecto exportado")
+    toast.success(m.projectExported)
   }
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -284,8 +295,8 @@ export function CreditPreview() {
     const reader = new FileReader()
     reader.onload = () => {
       const ok = importProject(reader.result as string)
-      if (ok) toast.success("Proyecto importado")
-      else toast.error("Archivo inválido")
+      if (ok) toast.success(m.projectImported, { action: { label: m.undo, onClick: undo } })
+      else toast.error(m.invalidFile)
     }
     reader.readAsText(file)
     e.target.value = ""
@@ -300,6 +311,7 @@ export function CreditPreview() {
           <Input
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
+            aria-label={m.projectName}
             className="h-8 text-sm max-w-xs"
           />
         </div>
@@ -308,16 +320,17 @@ export function CreditPreview() {
             ref={fileInputRef}
             type="file"
             accept=".json"
+            aria-label={m.import}
             onChange={handleImport}
             className="hidden"
           />
           <Button size="sm" variant="ghost" className="h-8" onClick={() => fileInputRef.current?.click()}>
             <Upload className="h-3.5 w-3.5 mr-1" />
-            Importar
+            {m.import}
           </Button>
-          <Button size="sm" variant="ghost" className="h-8" onClick={handleExport}>
+          <Button size="sm" variant="ghost" className="h-8" onClick={handleExport} title={m.exportProjectHint}>
             <Download className="h-3.5 w-3.5 mr-1" />
-            Proyecto
+            {m.exportProject}
           </Button>
           <Button
             size="sm"
@@ -325,7 +338,7 @@ export function CreditPreview() {
             onClick={() => setExportOpen(true)}
           >
             <Video className="h-3.5 w-3.5 mr-1" />
-            Exportar MP4
+            {m.exportVideo}
           </Button>
         </div>
       </div>
@@ -379,7 +392,7 @@ export function CreditPreview() {
         {config.mode === "appearing" && (
           <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0"
             onClick={() => seekToItem(Math.max(0, currentItemIndex - 1))}
-            disabled={currentItemIndex <= 0} title="Item anterior">
+            disabled={currentItemIndex <= 0} title={m.prevItem} aria-label={m.prevItem}>
             <SkipBack className="h-4 w-4" />
           </Button>
         )}
@@ -395,7 +408,7 @@ export function CreditPreview() {
           <>
             <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0"
               onClick={() => seekToItem(Math.min(navCount - 1, currentItemIndex + 1))}
-              disabled={currentItemIndex >= navCount - 1} title="Item siguiente">
+              disabled={currentItemIndex >= navCount - 1} title={m.nextItem} aria-label={m.nextItem}>
               <SkipForward className="h-4 w-4" />
             </Button>
             <span className="text-[10px] text-muted-foreground tabular-nums shrink-0 w-12 text-right">
@@ -404,16 +417,16 @@ export function CreditPreview() {
           </>
         )}
         <Button size="sm" variant={inPoint !== null ? "secondary" : "ghost"} className="h-7 px-2 text-xs shrink-0"
-          onClick={markIn} title="Marcar la entrada del tramo a exportar en la posición actual">
-          Entrada
+          onClick={markIn} title={m.markInHint}>
+          {m.markIn}
         </Button>
         <Button size="sm" variant={outPoint !== null ? "secondary" : "ghost"} className="h-7 px-2 text-xs shrink-0"
-          onClick={markOut} title="Marcar la salida del tramo a exportar en la posición actual">
-          Salida
+          onClick={markOut} title={m.markOutHint}>
+          {m.markOut}
         </Button>
         {(inPoint !== null || outPoint !== null) && (
           <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0"
-            onClick={() => { setInPoint(null); setOutPoint(null) }} title="Quitar el tramo">
+            onClick={() => { setInPoint(null); setOutPoint(null) }} title={m.clearRange} aria-label={m.clearRange}>
             <X className="h-4 w-4" />
           </Button>
         )}
@@ -431,49 +444,52 @@ export function CreditPreview() {
           }}
         >
           {isPlaying ? <Pause className="h-4 w-4 mr-1" /> : <Play className="h-4 w-4 mr-1" />}
-          {isPlaying ? "Pausar" : "Reproducir"}
+          {isPlaying ? m.pause : m.play}
         </Button>
         <Button size="sm" variant="outline" onClick={() => { setManualSeek(null); restartPreview() }}>
           <RotateCcw className="h-4 w-4 mr-1" />
-          Reiniciar
+          {m.restart}
         </Button>
         <Button
           size="sm"
           variant={config.loop ? "default" : "outline"}
+          aria-pressed={config.loop}
           onClick={() => updateConfig({ loop: !config.loop })}
-          title="Repetir en bucle"
+          title={m.loopHint}
         >
           <Repeat className="h-4 w-4 mr-1" />
-          Bucle
+          {m.loop}
         </Button>
         <Button
           size="sm"
           variant={config.showSafeMargins ? "default" : "outline"}
+          aria-pressed={config.showSafeMargins}
           onClick={() => updateConfig({ showSafeMargins: !config.showSafeMargins })}
-          title="Mostrar guía de márgenes seguros (no se exporta)"
+          title={m.guideHint}
         >
           <SquareDashedBottom className="h-4 w-4 mr-1" />
-          Guía
+          {m.guide}
         </Button>
         <Button
           size="sm"
           variant={config.respectSafeMargins ? "default" : "outline"}
+          aria-pressed={config.respectSafeMargins}
           onClick={() => updateConfig({ respectSafeMargins: !config.respectSafeMargins })}
-          title="Constreñir el contenido a los márgenes seguros (afecta al vídeo)"
+          title={m.respectHint}
         >
           <SquareDashed className="h-4 w-4 mr-1" />
-          Respetar
+          {m.respect}
         </Button>
         <Button size="sm" variant="outline" onClick={toggleFullscreen}>
           {isFullscreen ? <Minimize2 className="h-4 w-4 mr-1" /> : <Maximize2 className="h-4 w-4 mr-1" />}
-          Pantalla completa
+          {m.fullscreen}
         </Button>
       </div>
 
       {/* A separate window cannot bring the main one to the front. */}
       {exportOpen && win !== window && (
         <p role="status" className="px-3 pb-3 text-center text-xs text-muted-foreground">
-          La exportación se abre en la ventana principal.
+          {m.exportInMain}
         </p>
       )}
 
@@ -504,7 +520,7 @@ export function CreditPreview() {
                 isPlaying={false}
                 restartKey={previewKey}
                 manualProgress={exportProgress}
-                onDurationChange={setMeasuredDuration}
+                onTimingChange={setTiming}
                 virtualize
               />
             ) : (
@@ -514,7 +530,7 @@ export function CreditPreview() {
                 isPlaying={false}
                 restartKey={previewKey}
                 manualProgress={exportProgress}
-                onDurationChange={setMeasuredDuration}
+                onTimingChange={setTiming}
               />
             )}
           </div>
@@ -531,7 +547,7 @@ export function CreditPreview() {
         }}
         stageRef={exportStageRef}
         setManualProgress={setExportProgress}
-        duration={measuredDuration}
+        timing={timing}
         range={exportRange}
       />
     </div>

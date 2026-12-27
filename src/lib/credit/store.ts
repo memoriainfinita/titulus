@@ -8,28 +8,36 @@ import {
   CreditItemType,
   CreditConfig,
   DEFAULT_CONFIG,
-  DEFAULT_ITEMS,
+  defaultItems,
   FontItem,
   Alignment,
   UserPreset,
-  CREDIT_TYPE_LABELS,
 } from "./types"
-import { plainToRich, richToPlain, isValidRich } from "./rich"
+import { plainToRich, richToPlain } from "./rich"
+import { isPlainObject, sanitizeConfig, sanitizeFonts, sanitizeItems, sanitizePresets } from "./sanitize"
+import { createHistory, pickProject, type Project } from "./history"
+import { presetLook, type PresetId } from "./presets"
 import { createProjectStorage, indexedDbBackend, memoryBackend } from "./persistStorage"
+import { createTabLock } from "./tabLock"
+import { getLang, messages } from "@/lib/i18n"
 import { toast } from "sonner"
 
 const hasIndexedDb = typeof indexedDB !== "undefined"
 
+// Why the project is not being saved, if it is not.
+export const useSaveStatus = create<{ status: "ok" | "load-failed" | "other-tab" }>()(() => ({ status: "ok" }))
+
 let lastErrorToast = 0
-const projectStorage = createProjectStorage<Partial<CreditState>>({
+const projectStorage = createProjectStorage<Project>({
   backend: hasIndexedDb ? indexedDbBackend("titulus") : memoryBackend(),
   legacy: hasIndexedDb ? window.localStorage : null,
   debounceMs: 300,
-  onError: (error) => {
-    console.error("[titulus] persist failed", error)
+  onError: (error, what) => {
+    console.error(`[titulus] ${what} failed`, error)
+    if (what === "load") return useSaveStatus.setState({ status: "load-failed" })
     if (Date.now() - lastErrorToast < 10_000) return
     lastErrorToast = Date.now()
-    toast.error("No se pudo guardar el proyecto en el navegador. Exporta el JSON para no perder cambios.")
+    toast.error(messages().saveFailed)
   },
 })
 
@@ -38,24 +46,6 @@ if (hasIndexedDb) {
   navigator.storage?.persist?.().catch(() => {})
   // Don't lose the last debounced change when the tab closes.
   window.addEventListener("pagehide", () => { void projectStorage.flush() })
-}
-
-function isPlainObject(x: unknown): x is Record<string, unknown> {
-  return typeof x === "object" && x !== null && !Array.isArray(x)
-}
-
-// Guards imported JSON: a corrupt `items` array would otherwise crash the render.
-export function isValidImportedItems(x: unknown): x is CreditItem[] {
-  if (!Array.isArray(x)) return false
-  return x.every(
-    (it) =>
-      isPlainObject(it) &&
-      typeof it.id === "string" &&
-      typeof it.type === "string" &&
-      it.type in CREDIT_TYPE_LABELS &&
-      typeof it.text === "string" &&
-      (it.rich === undefined || isValidRich(it.rich)),
-  )
 }
 
 interface CreditState {
@@ -94,6 +84,7 @@ interface CreditState {
   saveUserPreset: (name: string) => void
   deleteUserPreset: (id: string) => void
   applyUserPreset: (id: string) => void
+  applyPreset: (id: PresetId) => void
 
   addFont: (font: FontItem) => void
   removeFont: (id: string) => void
@@ -103,7 +94,6 @@ interface CreditState {
   setFullscreen: (fs: boolean) => void
   restartPreview: () => void
   setProjectName: (name: string) => void
-  setHasHydrated: (v: boolean) => void
 
   // Export / Import
   exportProject: () => string
@@ -196,14 +186,14 @@ const DEFAULT_FONTS: FontItem[] = [
 export const useCreditStore = create<CreditState>()(
   persist(
     (set, get) => ({
-      items: DEFAULT_ITEMS,
+      items: defaultItems(getLang()),
       config: DEFAULT_CONFIG,
       fonts: DEFAULT_FONTS,
       userPresets: [],
       selectedItemId: null,
       seekTarget: null,
       activeItemId: null,
-      projectName: "Mi Proyecto de Créditos",
+      projectName: messages().defaultProjectName,
 
       isPlaying: false,
       isFullscreen: false,
@@ -211,7 +201,7 @@ export const useCreditStore = create<CreditState>()(
       _hasHydrated: false,
 
       addItem: (type, text, index) => {
-        const resolved = text ?? (type === "text" ? "Nuevo texto" : "")
+        const resolved = text ?? (type === "text" ? messages().newText : "")
         const newItem: CreditItem =
           type === "text"
             ? { id: uuid(), type, text: resolved, rich: plainToRich(resolved) }
@@ -313,6 +303,19 @@ export const useCreditStore = create<CreditState>()(
           return { config: { ...DEFAULT_CONFIG, ...preset.config } }
         }),
 
+      applyPreset: (id) =>
+        set((state) => {
+          const look = presetLook(id)
+          // Its typeface may have been removed from the list, and only listed ones are loaded.
+          const missing = state.fonts.some((f) => f.family === look.fontFamily)
+            ? undefined
+            : DEFAULT_FONTS.find((f) => f.family === look.fontFamily)
+          return {
+            config: { ...state.config, ...look },
+            ...(missing && { fonts: [...state.fonts, missing] }),
+          }
+        }),
+
       addFont: (font) => set((state) => ({ fonts: [...state.fonts, font] })),
 
       removeFont: (id) =>
@@ -327,7 +330,6 @@ export const useCreditStore = create<CreditState>()(
       setFullscreen: (isFullscreen) => set({ isFullscreen }),
       restartPreview: () => set((state) => ({ previewKey: state.previewKey + 1, isPlaying: true })),
       setProjectName: (projectName) => set({ projectName }),
-      setHasHydrated: (v) => set({ _hasHydrated: v }),
 
       exportProject: () => {
         const { items, config, fonts, projectName } = get()
@@ -341,13 +343,16 @@ export const useCreditStore = create<CreditState>()(
       importProject: (json) => {
         try {
           const parsed = JSON.parse(json)
-          if (!isValidImportedItems(parsed.items)) return false
-          if (!isPlainObject(parsed.config)) return false
+          const items = sanitizeItems(parsed.items)
+          if (!items || !isPlainObject(parsed.config)) return false
           set({
-            items: parsed.items,
-            config: { ...DEFAULT_CONFIG, ...parsed.config },
-            fonts: Array.isArray(parsed.fonts) ? parsed.fonts : DEFAULT_FONTS,
-            projectName: parsed.projectName || "Proyecto importado",
+            items,
+            config: sanitizeConfig(parsed.config),
+            fonts: sanitizeFonts(parsed.fonts) ?? DEFAULT_FONTS,
+            projectName:
+              typeof parsed.projectName === "string" && parsed.projectName
+                ? parsed.projectName
+                : messages().importedProjectName,
             selectedItemId: null,
           })
           return true
@@ -360,38 +365,107 @@ export const useCreditStore = create<CreditState>()(
       name: "titulus-store",
       storage: projectStorage,
       // Don't persist runtime UI state
-      partialize: (state) => ({
-        items: state.items,
-        config: state.config,
-        fonts: state.fonts,
-        projectName: state.projectName,
-        userPresets: state.userPresets,
-      }),
+      partialize: (state: CreditState): Project => pickProject(state),
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<CreditState>
+        // Nothing saved yet: keep what there is.
+        if (!isPlainObject(persisted)) return current
+        const { items, config, fonts, projectName, userPresets } = persisted
         return {
           ...current,
-          ...p,
-          config: mergePersistedConfig(p.config),
-          userPresets: p.userPresets ?? [],
+          items: sanitizeItems(items, { drop: true }) ?? current.items,
+          config: sanitizeConfig(config),
+          fonts: sanitizeFonts(fonts) ?? current.fonts,
+          projectName: typeof projectName === "string" ? projectName : current.projectName,
+          userPresets: sanitizePresets(userPresets),
         }
       },
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true)
+      onRehydrateStorage: () => (_state, error) => {
+        if (error) {
+          console.error("[titulus] load failed", error)
+          useSaveStatus.setState({ status: "load-failed" })
+        }
+        // The first load is where the history starts; later ones can be undone.
+        if (!useCreditStore.getState()._hasHydrated) clearHistory()
+        // Open in any case: without this the app stays at the loading screen.
+        useCreditStore.setState({ _hasHydrated: true })
       },
     },
   ),
 )
 
+// ---- Undo and redo ----
+
+const history = createHistory()
+export const useHistory = create<{ canUndo: boolean; canRedo: boolean }>()(() => ({ canUndo: false, canRedo: false }))
+const publishHistory = () => {
+  const { canUndo, canRedo } = history
+  const now = useHistory.getState()
+  if (now.canUndo !== canUndo || now.canRedo !== canRedo) useHistory.setState({ canUndo, canRedo })
+}
+
+let restoring = false
+useCreditStore.subscribe((state, prev) => {
+  if (restoring) return
+  history.record(pickProject(prev), pickProject(state))
+  publishHistory()
+})
+
+function clearHistory() {
+  history.clear()
+  publishHistory()
+}
+
+function restore(project: Project | null) {
+  if (!project) return
+  restoring = true
+  useCreditStore.setState((s) => ({
+    ...project,
+    selectedItemId: project.items.some((i) => i.id === s.selectedItemId) ? s.selectedItemId : null,
+  }))
+  restoring = false
+  publishHistory()
+}
+
+export const undo = () => restore(history.undo(pickProject(useCreditStore.getState())))
+export const redo = () => restore(history.redo(pickProject(useCreditStore.getState())))
+
+// ---- Saving from one tab only ----
+
+let isOwner = !hasIndexedDb
+
+// Read the saved project again and go on saving from there. What this tab had is
+// one undo away.
+export async function reloadProject() {
+  useSaveStatus.setState({ status: "ok" })
+  await useCreditStore.persist.rehydrate()
+  if (useSaveStatus.getState().status !== "ok") return
+  if (!isOwner) return useSaveStatus.setState({ status: "other-tab" })
+  projectStorage.setWritable(true)
+  useCreditStore.setState({}) // runs the save, for when there was nothing saved
+}
+
+const tabLock = hasIndexedDb
+  ? createTabLock({
+      name: "titulus-project",
+      locks: navigator.locks ?? null,
+      channel: typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("titulus-project"),
+      onOwned: (first) => {
+        isOwner = true
+        if (!first) void reloadProject()
+      },
+      onOther: () => {
+        isOwner = false
+        projectStorage.setWritable(false)
+        useSaveStatus.setState({ status: "other-tab" })
+      },
+      beforeRelease: () => projectStorage.flush(),
+    })
+  : null
+tabLock?.start()
+
+export const takeOverProject = () => tabLock?.takeOver()
+
 // Resolve alignment for an item
 export function resolveAlignment(item: CreditItem, config: CreditConfig): Alignment {
   return item.align ?? config.alignment
-}
-
-// Merge a persisted (possibly older) config over the current defaults, so
-// config keys added after a user's state was first saved are backfilled.
-export function mergePersistedConfig(
-  persistedConfig: Partial<CreditConfig> | undefined,
-): CreditConfig {
-  return { ...DEFAULT_CONFIG, ...(persistedConfig ?? {}) }
 }

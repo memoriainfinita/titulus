@@ -20,7 +20,9 @@ interface Options {
   // Where the store used to live; its value is moved into the backend on first load.
   legacy: LegacyStorage | null
   debounceMs: number
-  onError: (error: unknown) => void
+  // `load`: the saved project could not be read, and nothing is saved until a
+  // later read works. `save`: this write failed; the next change tries again.
+  onError: (error: unknown, what: "load" | "save") => void
 }
 
 function sameFields(a: object | null, b: object): boolean {
@@ -35,6 +37,8 @@ export function createProjectStorage<S extends object>({ backend, legacy, deboun
   // Writes stay off until the saved project is loaded: zustand/persist writes on
   // every set, and an early write would replace the project with the defaults.
   let ready = false
+  // Off while another tab has the project.
+  let writable = true
   let lastState: S | null = null
   let pending: { name: string; value: StorageValue<S> } | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -47,11 +51,12 @@ export function createProjectStorage<S extends object>({ backend, legacy, deboun
     try {
       await backend.set(name, value)
     } catch (e) {
-      onError(e)
+      lastState = null // not saved: the same state has to be able to go again
+      onError(e, "save")
     }
   }
 
-  const storage: PersistStorage<S> & { flush: () => Promise<void> } = {
+  const storage: PersistStorage<S> & { flush: () => Promise<void>; setWritable: (on: boolean) => void } = {
     getItem: async (name) => {
       try {
         let value = (await backend.get(name)) as StorageValue<S> | null
@@ -64,12 +69,13 @@ export function createProjectStorage<S extends object>({ backend, legacy, deboun
         ready = true
         return value ?? null
       } catch (e) {
-        onError(e)
+        ready = false
+        onError(e, "load")
         return null
       }
     },
     setItem: (name, value) => {
-      if (!ready || sameFields(lastState, value.state)) return
+      if (!ready || !writable || sameFields(lastState, value.state)) return
       lastState = value.state
       pending = { name, value }
       if (timer !== null) clearTimeout(timer)
@@ -80,6 +86,14 @@ export function createProjectStorage<S extends object>({ backend, legacy, deboun
       await backend.del(name)
     },
     flush,
+    // Turning it off drops what is pending: flush first to keep it.
+    setWritable: (on) => {
+      writable = on
+      if (on) return
+      pending = null
+      lastState = null
+      if (timer !== null) { clearTimeout(timer); timer = null }
+    },
   }
   return storage
 }
@@ -90,8 +104,15 @@ export function indexedDbBackend(dbName: string, storeName = "kv"): KeyValueBack
     (db ??= new Promise((resolve, reject) => {
       const req = indexedDB.open(dbName, 1)
       req.onupgradeneeded = () => req.result.createObjectStore(storeName)
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        // Closed by the browser (storage cleared, for one): open again next time.
+        req.result.onclose = () => { db = null }
+        resolve(req.result)
+      }
+      req.onerror = () => {
+        db = null
+        reject(req.error)
+      }
     }))
   const run = async <T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest<T>) => {
     const conn = await open()

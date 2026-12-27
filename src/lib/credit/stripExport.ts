@@ -7,12 +7,14 @@
 import { toCanvas } from "html-to-image"
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny"
 import { CreditConfig, CreditItem } from "@/lib/credit/types"
-import { createFrameFontEmbedder } from "@/lib/credit/fontEmbed"
+import type { FrameFonts } from "@/lib/credit/fontEmbed"
+import { messages } from "@/lib/i18n"
 import {
   ExportQuality,
   WEBCODECS_QUALITY,
   evenDimension,
   ExportRange,
+  PieceTiming,
   frameProgress,
   frameTiming,
   frameWindow,
@@ -34,11 +36,12 @@ export interface StripExportParams {
   pixelRatio: number
   fps: number
   quality: ExportQuality
-  duration: number
+  timing: PieceTiming
   // Only this part of the timeline; null = the whole piece.
   range: ExportRange | null
   // Set to null so the export stage renders the full, non-windowed content.
   setManualProgress: (p: number | null) => void
+  fonts: FrameFonts
   onProgress: (phase: "rendering" | "finalizing", framesDone: number, totalFrames: number, overall: number) => void
   isCancelled: () => boolean
 }
@@ -50,15 +53,15 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
   await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
 
   const el = p.stageElement.querySelector<HTMLElement>("[data-scroll-content]")
-  if (!el) throw new Error("No se encontró el bloque de créditos del escenario")
-  if (el.children.length !== items.length) throw new Error("El escenario de exportación está recortado o desincronizado")
+  if (!el) throw new Error(messages().errStage)
+  if (el.children.length !== items.length) throw new Error(messages().errStageCropped)
 
   const W = config.stageWidth
   const H = config.stageHeight
   const pr = p.pixelRatio
   const outW = evenDimension(W * pr)
   const outH = evenDimension(H * pr)
-  const frames = frameWindow(p.duration, p.fps, p.range)
+  const frames = frameWindow(p.timing, p.fps, p.range)
   const totalFrames = frames.count
 
   const contentH = el.scrollHeight
@@ -94,9 +97,7 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
   )
 
   // Chunks of the credits block, captured lazily and evicted once off stage.
-  const fonts = createFrameFontEmbedder()
-  await fonts.prepare()
-  const fontCSS = fonts.cssFor(el)
+  const fontCSS = p.fonts.cssFor(el)
   const chunkCount = Math.max(1, Math.ceil(contentH / CHUNK_HEIGHT))
   const chunks = new Map<number, HTMLCanvasElement>()
   const getChunk = async (k: number) => {
@@ -106,8 +107,8 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
       width: contentW,
       height: Math.min(CHUNK_HEIGHT, contentH - k * CHUNK_HEIGHT),
       pixelRatio: pr,
-      fontEmbedCSS: fontCSS ?? undefined,
-      skipFonts: fontCSS !== null,
+      fontEmbedCSS: fontCSS,
+      skipFonts: true,
       // Static: html-to-image ignores `left` on the absolute clone, so the safe inset would be captured twice.
       style: { position: "static", transform: `translate3d(0, ${-k * CHUNK_HEIGHT}px, 0)` },
     })
@@ -119,7 +120,7 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
   staging.width = outW
   staging.height = outH
   const ctx = staging.getContext("2d")
-  if (!ctx) throw new Error("No se pudo crear el canvas de exportación")
+  if (!ctx) throw new Error(messages().errCanvas)
 
   const quality = new Quality(WEBCODECS_QUALITY[p.quality])
   const hardwareAcceleration = (await canEncodeVideo("avc", {
@@ -138,7 +139,7 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
         await output.cancel()
         return null
       }
-      const progress = frameProgress(i, frames)
+      const progress = frameProgress(i, frames, p.fps, p.timing)
       const tSec = progress * scrollSec
       // Content top on stage, rounded to an output pixel.
       const yDev = Math.round(getScrollTranslateY(contentH, H, config.scrollDirection, progress) * pr)
@@ -173,7 +174,7 @@ export async function exportScrollStrip(p: StripExportParams): Promise<Blob | nu
     await output.finalize()
 
     const buffer = output.target.buffer
-    if (!buffer) throw new Error("El codificador no devolvió datos")
+    if (!buffer) throw new Error(messages().errNoData)
     return new Blob([buffer], { type: "video/mp4" })
   } catch (err) {
     if (output.state !== "finalized" && output.state !== "canceled") await output.cancel().catch(() => {})

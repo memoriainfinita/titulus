@@ -1,22 +1,26 @@
 import { build, createDock, type Where } from "@tessellae/core"
-import { indexedDbStorage, type DomPanelType } from "@tessellae/dom"
+import { en, indexedDbStorage, type DomPanelType } from "@tessellae/dom"
 import { es } from "@tessellae/dom/messages/es"
+import { getLang, messages } from "@/lib/i18n"
+
+const m = messages()
+const phoneName = (getLang() === "es" ? es : en).mobile.layoutName
 
 // Everywhere but a separate window: their menus and dialogs open in the body of the main one.
 const IN_MAIN_WINDOW: readonly Where[] = ["tabs", "stack", "grid", "documents", "floating", "edge", "sheet"]
 
 const types: DomPanelType[] = [
-  { id: "credits", name: "Créditos", single: true, containers: IN_MAIN_WINDOW, size: { min: 240 } },
+  { id: "credits", name: m.panelCredits, single: true, containers: IN_MAIN_WINDOW, size: { min: 240 } },
   {
     id: "preview",
-    name: "Vista previa",
+    name: m.panelPreview,
     single: true,
     // It holds import, export and the transport: without it the app is stuck.
     permissions: { close: false },
     // The one that takes the space left over.
     size: { min: 360, priority: 1 },
   },
-  { id: "inspector", name: "Configuración", single: true, containers: IN_MAIN_WINDOW, size: { min: 280 } },
+  { id: "inspector", name: m.panelInspector, single: true, containers: IN_MAIN_WINDOW, size: { min: 280 } },
 ]
 
 // Browser only: import it from a component loaded without server rendering.
@@ -27,13 +31,13 @@ export const dock = createDock({
   storage: indexedDbStorage({ name: "main", database: "titulus-layout" }),
   // Floating, as it comes by default, the preview is too small to work with.
   prefs: { closedWindow: "place" },
-  mobileName: es.mobile.layoutName,
+  mobileName: phoneName,
   // The three panels side by side need 880 px; below that, one at a time.
   widths: [{ id: "phone", max: 899, mobile: true }, { id: "desktop" }],
   layouts: [
     {
       id: "desktop",
-      name: "Escritorio",
+      name: m.layoutDesktop,
       widths: ["desktop"],
       main: build.split(
         "inline",
@@ -44,7 +48,7 @@ export const dock = createDock({
     },
     {
       id: "phone",
-      name: "Móvil",
+      name: phoneName(),
       presentation: "mobile",
       widths: ["phone"],
       main: build.tabs(["preview", "credits", "inspector"]),

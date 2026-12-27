@@ -8,6 +8,7 @@ import { RichText, LineSpans } from "./RichText"
 import { sliceRuns, plainToRich } from "@/lib/credit/rich"
 import {
   getAppearItemDuration,
+  getAppearSlotDuration,
   resolveAnimationType,
   resolveAnimationDuration,
   resolveAnimationTunables,
@@ -17,6 +18,7 @@ import {
   countItemLines,
   typedCharsAt,
   manualAppearStyle,
+  manualExitStyle,
   AnimationTunables,
 } from "@/lib/credit/appearing"
 import { resolveTextShadow } from "@/lib/credit/text-shadow"
@@ -26,6 +28,8 @@ import { resolveImageWidth } from "@/lib/credit/image"
 import { resolveSafeInset } from "@/lib/credit/safeMargins"
 import { resolveBackgroundStyle } from "@/lib/credit/background"
 import { itemProgressBounds } from "@/lib/credit/timeline"
+import type { PieceTiming } from "@/lib/credit/exportSettings"
+import { useMessages } from "@/lib/i18n"
 
 interface AppearingCreditsProps {
   items: CreditItem[]
@@ -35,8 +39,8 @@ interface AppearingCreditsProps {
   // When provided (0-1), overrides internal animation and jumps to that point in the sequence.
   // Used for video export frame-by-frame capture.
   manualProgress?: number | null
-  // Reports total duration in seconds (for export)
-  onDurationChange?: (durationSec: number) => void
+  // Reports the length of the piece (for export).
+  onTimingChange?: (timing: PieceTiming) => void
   // Timeline reporting (item-granular).
   onProgressChange?: (p: number) => void
   onIndexChange?: (i: number) => void
@@ -294,6 +298,7 @@ function TypewriterItem({
         letterSpacing: `${ts.letterSpacing}px`,
         lineHeight: ts.lineHeight,
         textAlign: resolveAlignment(item, config),
+        textShadow: resolveTextShadow(item, config),
         textTransform: item.uppercase ? "uppercase" : undefined,
         padding: `0 ${config.paddingX}px`,
         maxWidth: ts.maxWidth,
@@ -337,10 +342,11 @@ export function AppearingCredits({
   isPlaying,
   restartKey,
   manualProgress = null,
-  onDurationChange,
+  onTimingChange,
   onProgressChange,
   onIndexChange,
 }: AppearingCreditsProps) {
+  const m = useMessages()
   const visibleItems = React.useMemo(() => getVisibleItems(items), [items])
   const [currentIndex, setCurrentIndex] = React.useState(0)
   const [cycle, setCycle] = React.useState(0)        // bumps each loop so single-item loops re-mount
@@ -354,7 +360,7 @@ export function AppearingCredits({
 
   // Compute per-item durations and total duration
   const itemDurations = React.useMemo(() => {
-    return visibleItems.map((item) => getAppearItemDuration(item, config))
+    return visibleItems.map((item) => getAppearSlotDuration(item, config))
   }, [visibleItems, config])
 
   const totalDuration = React.useMemo(
@@ -364,8 +370,8 @@ export function AppearingCredits({
 
   // Report duration to parent
   React.useEffect(() => {
-    if (onDurationChange) onDurationChange(totalDuration)
-  }, [totalDuration, onDurationChange])
+    onTimingChange?.({ play: totalDuration, hold: 0 })
+  }, [totalDuration, onTimingChange])
 
   // Report item-granular progress and current index upward (timeline), not in manual mode.
   React.useEffect(() => {
@@ -383,7 +389,8 @@ export function AppearingCredits({
     const targetTime = manualProgress * totalDuration
     let acc = 0
     let foundIdx = visibleItems.length - 1
-    let timeIntoItem = 0
+    // At the very end: the last item, already gone.
+    let timeIntoItem = itemDurations[foundIdx]
     for (let i = 0; i < itemDurations.length; i++) {
       if (acc + itemDurations[i] > targetTime) {
         foundIdx = i
@@ -429,7 +436,7 @@ export function AppearingCredits({
           setCycle((c) => c + 1)
           setCurrentIndex(0)
         } else {
-          setCurrentIndex(visibleItems.length) // -> Fin
+          setCurrentIndex(visibleItems.length) // -> finished
         }
       } else {
         setCurrentIndex(idx + 1)
@@ -449,32 +456,15 @@ export function AppearingCredits({
         style={backgroundStyle}
       >
         <p style={{ color: config.textColor, opacity: 0.5 }}>
-          No hay items para mostrar
+          {m.nothingToShow}
         </p>
       </div>
     )
   }
 
-  // Finished state
-  if (currentIndex >= visibleItems.length && !config.loop) {
-    return (
-      <div
-        className="w-full h-full flex items-center justify-center"
-        style={backgroundStyle}
-      >
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 0.5 }}
-          transition={{ duration: 1 }}
-          style={{ color: config.textColor }}
-        >
-          Fin
-        </motion.p>
-      </div>
-    )
-  }
-
   const manual = manualProgress !== null
+  // Played to the end with no loop: the last item leaves and the background stays.
+  const finished = !manual && currentIndex >= visibleItems.length
   const currentItem = visibleItems[Math.min(currentIndex, visibleItems.length - 1)]
   const currentAnimType = resolveAnimationType(currentItem, config)
   const animDuration = resolveAnimationDuration(currentItem, config)
@@ -562,13 +552,21 @@ export function AppearingCredits({
           )
 
         // Manual/export: no AnimatePresence or wall-clock transitions. The entrance
-        // is frozen at manualTimeIntoItem so every captured frame is deterministic
+        // and the exit are frozen at manualTimeIntoItem so every captured frame is deterministic
         // (staggered items animate per line inside LinesItem instead).
         if (manual) {
+          const timeIntoExit = manualTimeIntoItem - getAppearItemDuration(currentItem, config)
+          const plain = staggered || currentAnimType === "typewriter"
+          const style =
+            timeIntoExit > 0
+              ? manualExitStyle(currentAnimType, timeIntoExit, animDuration, tunables, plain)
+              : staggered
+                ? undefined
+                : manualAppearStyle(currentAnimType, manualTimeIntoItem, animDuration, tunables)
           return (
             <div
               className="w-full flex flex-col items-center justify-center px-4"
-              style={staggered ? undefined : manualAppearStyle(currentAnimType, manualTimeIntoItem, animDuration, tunables)}
+              style={style}
             >
               {content}
             </div>
@@ -577,7 +575,7 @@ export function AppearingCredits({
 
         return (
           <AnimatePresence mode="wait">
-            <motion.div
+            {!finished && <motion.div
               key={`${currentItem.id}-${currentIndex}-${cycle}-${restartKey}`}
               initial={containerVariants.initial}
               animate={containerVariants.animate}
@@ -587,7 +585,7 @@ export function AppearingCredits({
             >
               <MountSignal onMount={handleShown} />
               {content}
-            </motion.div>
+            </motion.div>}
           </AnimatePresence>
         )
       })()}

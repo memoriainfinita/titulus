@@ -4,7 +4,9 @@ import {
   buildFontFaceRule,
   buildSystemFontFamily,
   fontFormatFromDataUrl,
-  fontFaceStyleId,
+  buildGoogleFontFamily,
+  cssFamilyName,
+  findFont,
 } from "./fonts"
 
 describe("buildGoogleFontUrl", () => {
@@ -65,10 +67,27 @@ describe("buildFontFaceRule", () => {
   })
 })
 
-describe("fontFaceStyleId", () => {
-  it("builds a stable, sanitized id from the font name", () => {
-    expect(fontFaceStyleId("My Font 2")).toBe("font-face-my-font-2")
-    expect(fontFaceStyleId("Ácido!")).toBe("font-face--cido-")
+describe("cssFamilyName", () => {
+  it("escapes quotes and backslashes", () => {
+    expect(cssFamilyName("Mi letra")).toBe("'Mi letra'")
+    expect(cssFamilyName("L'Art")).toBe("'L\\'Art'")
+    expect(cssFamilyName("a\\b")).toBe("'a\\\\b'")
+  })
+})
+
+describe("buildGoogleFontFamily", () => {
+  it("ends in a generic family CSS knows", () => {
+    expect(buildGoogleFontFamily("Inter", "sans-serif")).toBe("'Inter', sans-serif")
+    expect(buildGoogleFontFamily("Pacifico", "display")).toBe("'Pacifico', sans-serif")
+    expect(buildGoogleFontFamily("Allura", "handwriting")).toBe("'Allura', cursive")
+  })
+})
+
+describe("findFont", () => {
+  it("finds a font by name, whatever fallback it was saved with", () => {
+    const inter = { id: "1", name: "Inter", source: "google" as const, family: "'Inter', sans-serif" }
+    expect(findFont([inter], "google", "Inter")).toBe(inter)
+    expect(findFont([inter], "custom", "Inter")).toBeUndefined()
   })
 })
 

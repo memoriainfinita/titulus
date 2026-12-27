@@ -28,7 +28,7 @@ await page.getByRole('button', { name: /Aparición/ }).click();
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${out}aparicion.png` });
 
-await page.getByRole('button', { name: 'Exportar MP4' }).click();
+await page.getByRole('button', { name: 'Exportar vídeo' }).click();
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${out}exportar.png` });
 

@@ -21,7 +21,12 @@ export interface FontUsage {
 }
 
 export function normalizeFamily(name: string): string {
-  return name.trim().replace(/^["']|["']$/g, "").toLowerCase()
+  return name.trim().replace(/^["']|["']$/g, "").replace(/\\(.)/g, "$1").toLowerCase()
+}
+
+// The names of a CSS font-family value. A quoted name may have commas in it.
+export function splitFamilies(value: string): string[] {
+  return value.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,"']+/g)?.map((f) => f.trim()).filter(Boolean) ?? []
 }
 
 function descriptor(block: string, name: string): string | null {

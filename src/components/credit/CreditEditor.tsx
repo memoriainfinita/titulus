@@ -16,7 +16,8 @@ import {
 } from "lucide-react"
 import { useCreditStore } from "@/lib/credit/store"
 import { useShallow } from "zustand/react/shallow"
-import { CreditItem, CreditItemType, CREDIT_TYPE_LABELS, DEFAULT_ITEMS } from "@/lib/credit/types"
+import { CreditItem, CreditItemType, defaultItems } from "@/lib/credit/types"
+import { getLang, useMessages } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Badge } from "@/components/ui/badge"
@@ -26,12 +27,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,12 +53,31 @@ const ADD_MENU_TYPES: CreditItemType[] = ["text", "spacer", "divider", "image", 
 // Types that don't take part in appearing mode.
 const SCROLL_ONLY_TYPES: CreditItemType[] = ["spacer", "divider", "overlay"]
 
+// Seen on hover, with the keyboard inside the row, and always on touch screens.
+const REVEALED = "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity"
+
+function RowButton({ label, onClick, disabled, className, children }: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Button size="sm" variant="ghost" className={cn("h-7 w-7 p-0", className)} title={label} aria-label={label}
+      disabled={disabled} onClick={onClick}>
+      {children}
+    </Button>
+  )
+}
+
 function ItemRow({ item, index, isSelected, onSelect }: {
   item: CreditItem
   index: number
   isSelected: boolean
   onSelect: () => void
 }) {
+  const m = useMessages()
   const { removeItem, duplicateItem, moveItem, reorderItems, items, config, requestSeek } = useCreditStore(
     useShallow((s) => ({ removeItem: s.removeItem, duplicateItem: s.duplicateItem, moveItem: s.moveItem, reorderItems: s.reorderItems, items: s.items, config: s.config, requestSeek: s.requestSeek })),
   )
@@ -108,111 +122,70 @@ function ItemRow({ item, index, isSelected, onSelect }: {
         >
           <GripVertical className="h-4 w-4 text-muted-foreground opacity-50" />
         </span>
-        <div className="flex items-center justify-center w-7 h-7 rounded bg-muted shrink-0">
+        {/* The click goes up to the row; the button gives it to the keyboard. */}
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          className="flex flex-1 min-w-0 items-center gap-2 text-left rounded outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+        <span className="flex items-center justify-center w-7 h-7 rounded bg-muted shrink-0">
           <Icon className="h-4 w-4" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-0.5">
+        </span>
+        <span className="block flex-1 min-w-0">
+          <span className="flex items-center gap-2 mb-0.5">
             <span className="text-xs font-medium text-muted-foreground">
-              {CREDIT_TYPE_LABELS[item.type]}
+              {m[`type_${item.type}`]}
             </span>
-            {item.uppercase && <Badge variant="secondary" className="text-[10px] py-0 px-1">AA</Badge>}
-            {item.align && <Badge variant="secondary" className="text-[10px] py-0 px-1">{item.align}</Badge>}
+            {item.uppercase && <Badge variant="secondary" className="text-[10px] py-0 px-1" title={m.uppercase}>AA</Badge>}
+            {item.align && <Badge variant="secondary" className="text-[10px] py-0 px-1">{m[item.align]}</Badge>}
             {config.mode === "appearing" && item.pauseOverride != null && (
               <Badge variant="secondary" className="text-[10px] py-0 px-1">{item.pauseOverride}s</Badge>
             )}
-          </div>
+          </span>
           {item.type !== "text" ? (
-            <p className={cn(
-              "text-xs italic",
+            <span className={cn(
+              "block text-xs italic",
               config.mode === "appearing" && SCROLL_ONLY_TYPES.includes(item.type)
                 ? "text-muted-foreground/50"
                 : "text-muted-foreground",
             )}>
               {item.type === "spacer"
-                ? "(espacio en blanco)"
+                ? m.rowSpacer
                 : item.type === "divider"
-                  ? "(línea separadora)"
+                  ? m.rowDivider
                   : item.type === "overlay"
-                    ? item.imageSrc ? "(imagen fija cargada)" : "(imagen fija sin cargar)"
-                    : item.imageSrc ? "(logo cargado)" : "(logo / imagen sin cargar)"}
-              {config.mode === "appearing" && SCROLL_ONLY_TYPES.includes(item.type) && " — no se aplica en aparición"}
-            </p>
+                    ? item.imageSrc ? m.rowOverlayLoaded : m.rowOverlayEmpty
+                    : item.imageSrc ? m.rowImageLoaded : m.rowImageEmpty}
+              {config.mode === "appearing" && SCROLL_ONLY_TYPES.includes(item.type) && ` — ${m.rowNotInAppearing}`}
+            </span>
           ) : (
-            <p className="text-sm truncate">{item.text || <span className="text-muted-foreground italic">(vacío)</span>}</p>
+            <span className="block text-sm truncate">
+              {item.text || <span className="text-muted-foreground italic">{m.rowEmptyText}</span>}
+            </span>
           )}
-        </div>
-        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0"
-                  disabled={isFirst}
-                  onClick={() => moveItem(item.id, "up")}
-                >
-                  <ChevronUp className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Mover arriba</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0"
-                  disabled={isLast}
-                  onClick={() => moveItem(item.id, "down")}
-                >
-                  <ChevronDown className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Mover abajo</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0"
-                  onClick={() => duplicateItem(item.id)}
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Duplicar</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                  onClick={() => removeItem(item.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Eliminar</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+        </span>
+        </button>
+        <div className={cn("flex items-center gap-0.5", REVEALED)} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <RowButton label={m.moveUp} disabled={isFirst} onClick={() => moveItem(item.id, "up")}>
+            <ChevronUp className="h-4 w-4" />
+          </RowButton>
+          <RowButton label={m.moveDown} disabled={isLast} onClick={() => moveItem(item.id, "down")}>
+            <ChevronDown className="h-4 w-4" />
+          </RowButton>
+          <RowButton label={m.duplicate} onClick={() => duplicateItem(item.id)}>
+            <Copy className="h-4 w-4" />
+          </RowButton>
+          <RowButton label={m.delete} className="text-destructive hover:text-destructive" onClick={() => removeItem(item.id)}>
+            <Trash2 className="h-4 w-4" />
+          </RowButton>
         </div>
       </div>
-
     </div>
   )
 }
 
 function InsertGap({ index }: { index: number }) {
+  const m = useMessages()
   const addItem = useCreditStore((s) => s.addItem)
   return (
     <div className="relative h-2 group/gap">
@@ -220,11 +193,11 @@ function InsertGap({ index }: { index: number }) {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="Insertar aquí"
-            className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center opacity-0 group-hover/gap:opacity-100 transition-opacity"
+            aria-label={m.insertAt(index + 1)}
+            className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center opacity-0 group-hover/gap:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
           >
             <span className="flex items-center gap-1 text-[10px] text-muted-foreground bg-background border rounded-full px-2 py-0.5">
-              <Plus className="h-3 w-3" /> Insertar
+              <Plus className="h-3 w-3" /> {m.insert}
             </span>
           </button>
         </DropdownMenuTrigger>
@@ -234,7 +207,7 @@ function InsertGap({ index }: { index: number }) {
             return (
               <DropdownMenuItem key={type} onClick={() => addItem(type, undefined, index)}>
                 <Icon className="h-4 w-4 mr-2" />
-                {CREDIT_TYPE_LABELS[type]}
+                {m[`type_${type}`]}
               </DropdownMenuItem>
             )
           })}
@@ -245,18 +218,19 @@ function InsertGap({ index }: { index: number }) {
 }
 
 export function CreditEditor() {
+  const m = useMessages()
   const { items, selectedItemId, selectItem, addItem, clearItems, loadItems } = useCreditStore(
     useShallow((s) => ({ items: s.items, selectedItemId: s.selectedItemId, selectItem: s.selectItem, addItem: s.addItem, clearItems: s.clearItems, loadItems: s.loadItems })),
   )
   const [exampleOpen, setExampleOpen] = React.useState(false)
 
-  const loadExample = () => loadItems(DEFAULT_ITEMS.map((i) => ({ ...i })))
+  const loadExample = () => loadItems(defaultItems(getLang()))
 
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between p-3 border-b">
         <div className="flex items-center gap-2">
-          <h3 className="font-semibold text-sm">Créditos</h3>
+          <h3 className="font-semibold text-sm">{m.credits}</h3>
           <Badge variant="secondary" className="text-xs">{items.length}</Badge>
         </div>
         <div className="flex items-center gap-1">
@@ -269,19 +243,19 @@ export function CreditEditor() {
               else setExampleOpen(true)
             }}
           >
-            Ejemplo
+            {m.example}
           </Button>
           <AlertDialog open={exampleOpen} onOpenChange={setExampleOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>¿Cargar créditos de ejemplo?</AlertDialogTitle>
+                <AlertDialogTitle>{m.exampleTitle}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Reemplaza la lista actual por los créditos de ejemplo. Se perderán los cambios no exportados.
+                  {m.exampleText}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction onClick={loadExample}>Cargar</AlertDialogAction>
+                <AlertDialogCancel>{m.cancel}</AlertDialogCancel>
+                <AlertDialogAction onClick={loadExample}>{m.load}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
@@ -293,7 +267,7 @@ export function CreditEditor() {
           <DropdownMenuTrigger asChild>
             <Button className="w-full" size="sm">
               <Plus className="h-4 w-4 mr-2" />
-              Añadir crédito
+              {m.addCredit}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
@@ -305,7 +279,7 @@ export function CreditEditor() {
                   onClick={() => addItem(type)}
                 >
                   <Icon className="h-4 w-4 mr-2" />
-                  {CREDIT_TYPE_LABELS[type]}
+                  {m[`type_${type}`]}
                 </DropdownMenuItem>
               )
             })}
@@ -318,9 +292,9 @@ export function CreditEditor() {
           {items.length === 0 && (
             <div className="text-center py-12 text-sm text-muted-foreground">
               <TypeIcon className="h-10 w-10 mx-auto mb-2 opacity-30" />
-              No hay créditos todavía.
+              {m.emptyList}
               <br />
-              Haz clic en &quot;Añadir crédito&quot; para empezar.
+              {m.emptyListHint}
             </div>
           )}
           {items.map((item, idx) => (
@@ -348,19 +322,19 @@ export function CreditEditor() {
                 className="w-full text-destructive hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4 mr-2" />
-                Vaciar lista
+                {m.clearList}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>¿Eliminar todos los créditos?</AlertDialogTitle>
+                <AlertDialogTitle>{m.clearListTitle}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Se vaciará toda la lista. Esta acción no se puede deshacer.
+                  {m.clearListText}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction onClick={() => clearItems()}>Eliminar</AlertDialogAction>
+                <AlertDialogCancel>{m.cancel}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => clearItems()}>{m.delete}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

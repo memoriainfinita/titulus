@@ -106,4 +106,47 @@ describe("createProjectStorage", () => {
     expect(backend.sets).toBe(0)
     expect(onError).toHaveBeenCalledTimes(1)
   })
+
+  it("saves again once a later read works", async () => {
+    const backend = memoryBackend()
+    const get = backend.get
+    backend.get = async () => { throw new Error("blocked") }
+    const storage = createProjectStorage<S>({ backend, legacy: null, debounceMs: DEBOUNCE, onError: vi.fn() })
+    await storage.getItem("p")
+    backend.get = get
+    await storage.getItem("p")
+    storage.setItem("p", { state: { items: [1], config: {} }, version: 0 })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    expect(backend.sets).toBe(1)
+  })
+
+  it("tries the same state again after a failed write", async () => {
+    const backend = memoryBackend()
+    const set = backend.set
+    backend.set = async () => { throw new Error("quota") }
+    const storage = createProjectStorage<S>({ backend, legacy: null, debounceMs: DEBOUNCE, onError: vi.fn() })
+    await storage.getItem("p")
+    const value = { state: { items: [1], config: {} }, version: 0 }
+    storage.setItem("p", value)
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    backend.set = set
+    storage.setItem("p", value)
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    expect(backend.sets).toBe(1)
+  })
+
+  it("writes nothing while another tab has the project, not even what was pending", async () => {
+    const backend = memoryBackend()
+    const storage = createProjectStorage<S>({ backend, legacy: null, debounceMs: DEBOUNCE, onError: vi.fn() })
+    await storage.getItem("p")
+    storage.setItem("p", { state: { items: [1], config: {} }, version: 0 })
+    storage.setWritable(false)
+    storage.setItem("p", { state: { items: [2], config: {} }, version: 0 })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    expect(backend.sets).toBe(0)
+    storage.setWritable(true)
+    storage.setItem("p", { state: { items: [3], config: {} }, version: 0 })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    expect(backend.data.get("p")).toEqual({ state: { items: [3], config: {} }, version: 0 })
+  })
 })

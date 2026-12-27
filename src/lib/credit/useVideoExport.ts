@@ -4,11 +4,14 @@ import * as React from "react"
 import { FFmpeg } from "@ffmpeg/ffmpeg"
 import { toBlobURL } from "@ffmpeg/util"
 import { toPng } from "html-to-image"
-import { CreditConfig, CreditItem, CreditMode } from "@/lib/credit/types"
-import { createFrameFontEmbedder } from "@/lib/credit/fontEmbed"
+import { CreditConfig, CreditItem, FontItem } from "@/lib/credit/types"
+import { FrameFonts, prepareFrameFonts } from "@/lib/credit/fontEmbed"
+import { usedFamilies } from "@/lib/credit/fonts"
+import { ffmpegArgs, VideoFormat } from "@/lib/credit/ffmpegArgs"
 import { exportWithWebCodecs } from "@/lib/credit/webcodecsExport"
 import { exportScrollStrip } from "@/lib/credit/stripExport"
-import { ExportRange, frameProgress, frameWindow } from "@/lib/credit/exportSettings"
+import { ExportQuality, ExportRange, frameProgress, frameWindow, PieceTiming } from "@/lib/credit/exportSettings"
+import { messages } from "@/lib/i18n"
 
 export interface ExportOptions {
   // "webcodecs": toCanvas + hardware H.264 (MP4 only). "ffmpeg": PNG frames + FFmpeg-wasm.
@@ -20,370 +23,265 @@ export interface ExportOptions {
   // Raster scale multiplier applied at capture time (1 = stage resolution).
   // The logical width/height stay the same so text layout is unchanged.
   pixelRatio: number
-  format: "mp4" | "webm"
-  quality: "fast" | "balanced" | "high"
-  // Estimated duration in seconds
-  duration: number
+  format: VideoFormat
+  quality: ExportQuality
+  timing: PieceTiming
   // Only this part of the timeline (in/out points); null = the whole piece.
   range: ExportRange | null
+  // Go on when a font of the project could not be downloaded.
+  allowMissingFonts?: boolean
 }
 
 export interface ExportProgress {
-  phase: "idle" | "loading-ffmpeg" | "capturing" | "encoding" | "rendering" | "finalizing" | "done" | "error"
+  phase: "idle" | "fonts" | "loading-ffmpeg" | "capturing" | "encoding" | "rendering" | "finalizing" | "done" | "error"
   currentFrame: number
   totalFrames: number
   message: string
   // 0-1
   overallProgress: number
+  // With phase "error": the export stopped because of the fonts, and can go on without them.
+  missingFonts?: boolean
 }
+
+const IDLE: ExportProgress = { phase: "idle", currentFrame: 0, totalFrames: 0, message: "", overallProgress: 0 }
 
 const FFMPEG_BASE_URL = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd"
 
-// Quality presets -> ffmpeg args
-const QUALITY_PRESETS: Record<ExportOptions["quality"], { crf: string; preset: string }> = {
-  fast: { crf: "28", preset: "ultrafast" },
-  balanced: { crf: "23", preset: "veryfast" },
-  high: { crf: "18", preset: "medium" },
-}
+class MissingFontsError extends Error {}
+class CancelledError extends Error {}
 
 export function useVideoExport() {
   const [isExporting, setIsExporting] = React.useState(false)
-  const [progress, setProgress] = React.useState<ExportProgress>({
-    phase: "idle",
-    currentFrame: 0,
-    totalFrames: 0,
-    message: "",
-    overallProgress: 0,
-  })
+  const [progress, setProgress] = React.useState<ExportProgress>(IDLE)
   const ffmpegRef = React.useRef<FFmpeg | null>(null)
   const cancelRef = React.useRef(false)
 
   const loadFfmpeg = React.useCallback(async () => {
     if (ffmpegRef.current) return ffmpegRef.current
     const ffmpeg = new FFmpeg()
-    ffmpeg.on("log", () => {
-      // Suppress ffmpeg logs in production; could enable in development
-    })
     ffmpeg.on("progress", ({ progress: p }) => {
       if (p < 0 || p > 1) return
-      setProgress((prev) => ({
-        ...prev,
-        overallProgress: 0.6 + p * 0.35, // capturing is 0-0.6, encoding is 0.6-0.95
-        message: `Codificando video... ${(p * 100).toFixed(0)}%`,
-      }))
+      setProgress((prev) =>
+        prev.phase === "encoding"
+          ? {
+              ...prev,
+              overallProgress: 0.6 + p * 0.35, // capturing is 0-0.6, encoding is 0.6-0.95
+              message: messages().phaseEncoding((p * 100).toFixed(0)),
+            }
+          : prev,
+      )
     })
-    await ffmpeg.load({
-      coreURL: await toBlobURL(`${FFMPEG_BASE_URL}/ffmpeg-core.js`, "text/javascript"),
-      wasmURL: await toBlobURL(`${FFMPEG_BASE_URL}/ffmpeg-core.wasm`, "application/wasm"),
-    })
+    try {
+      await ffmpeg.load({
+        coreURL: await toBlobURL(`${FFMPEG_BASE_URL}/ffmpeg-core.js`, "text/javascript"),
+        wasmURL: await toBlobURL(`${FFMPEG_BASE_URL}/ffmpeg-core.wasm`, "application/wasm"),
+      })
+    } catch (err) {
+      console.error("[titulus] ffmpeg load failed", err)
+      throw new Error(messages().errFfmpegLoad)
+    }
     ffmpegRef.current = ffmpeg
     return ffmpeg
   }, [])
 
+  const exportWithFfmpeg = React.useCallback(
+    async (
+      stageElement: HTMLElement,
+      config: CreditConfig,
+      options: ExportOptions,
+      fonts: FrameFonts,
+      setManualProgress: (p: number | null) => void,
+    ): Promise<Blob> => {
+      const m = messages()
+      const checkCancelled = () => {
+        if (cancelRef.current) throw new CancelledError()
+      }
+      setProgress({ ...IDLE, phase: "loading-ffmpeg", message: m.phaseLoadingFfmpeg, overallProgress: 0.02 })
+      const ffmpeg = await loadFfmpeg()
+      checkCancelled()
+
+      const frames = frameWindow(options.timing, options.fps, options.range)
+      const totalFrames = frames.count
+      const frameName = (i: number) => `frame_${String(i).padStart(5, "0")}.png`
+
+      // Frames left in ffmpeg's memory by an export that did not finish.
+      for (const f of await ffmpeg.listDir("/")) {
+        if (/^frame_\d+\.png$/.test(f.name)) await ffmpeg.deleteFile(f.name)
+      }
+
+      const capturing = (done: number) =>
+        setProgress({
+          phase: "capturing",
+          currentFrame: done,
+          totalFrames,
+          message: m.phaseCapturing(done, totalFrames),
+          overallProgress: 0.05 + (done / totalFrames) * 0.55,
+        })
+      capturing(0)
+
+      for (let i = 0; i < totalFrames; i++) {
+        checkCancelled()
+        setManualProgress(frameProgress(i, frames, options.fps, options.timing))
+
+        // Wait for React to paint (two RAFs ensure layout is committed)
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        })
+        // Small extra delay for fonts/images to settle
+        await new Promise((r) => setTimeout(r, 16))
+
+        let dataUrl: string
+        try {
+          dataUrl = await toPng(stageElement, {
+            width: options.width,
+            height: options.height,
+            pixelRatio: options.pixelRatio,
+            fontEmbedCSS: fonts.cssFor(stageElement),
+            skipFonts: true,
+            backgroundColor: config.useGradient ? undefined : config.backgroundColor,
+          })
+        } catch (err) {
+          console.error("[titulus] frame capture failed", err)
+          throw new Error(m.errFrame(i))
+        }
+        const png = await (await fetch(dataUrl)).arrayBuffer()
+        await ffmpeg.writeFile(frameName(i), new Uint8Array(png))
+        capturing(i + 1)
+
+        // Yield to UI thread so the progress bar updates
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      checkCancelled()
+
+      setProgress({
+        phase: "encoding",
+        currentFrame: totalFrames,
+        totalFrames,
+        message: m.phaseEncoding("0"),
+        overallProgress: 0.6,
+      })
+      const output = `output.${options.format}`
+      const log: string[] = []
+      const onLog = ({ message }: { message: string }) => {
+        log.push(message)
+        if (log.length > 20) log.shift()
+      }
+      ffmpeg.on("log", onLog)
+      const code = await ffmpeg.exec(
+        ffmpegArgs(
+          options.format,
+          options.quality,
+          { width: options.width * options.pixelRatio, height: options.height * options.pixelRatio, fps: options.fps },
+          output,
+        ),
+      )
+      ffmpeg.off("log", onLog)
+      if (code !== 0) {
+        console.error(`[titulus] ffmpeg exited with ${code}\n${log.join("\n")}`)
+        throw new Error(m.errEncode)
+      }
+
+      setProgress({
+        phase: "finalizing",
+        currentFrame: totalFrames,
+        totalFrames,
+        message: m.phaseFinalizing,
+        overallProgress: 0.97,
+      })
+      const data = await ffmpeg.readFile(output)
+      if (data.length === 0) throw new Error(m.errEncode)
+      const blob = new Blob([data as BlobPart], { type: `video/${options.format}` })
+
+      for (let i = 0; i < totalFrames; i++) await ffmpeg.deleteFile(frameName(i))
+      await ffmpeg.deleteFile(output)
+      return blob
+    },
+    [loadFfmpeg],
+  )
+
+  const dropFfmpeg = () => {
+    ffmpegRef.current?.terminate()
+    ffmpegRef.current = null
+  }
+
   const exportVideo = React.useCallback(
     async (
       stageElement: HTMLElement,
-      items: CreditItem[],
-      config: CreditConfig,
-      mode: CreditMode,
+      project: { items: CreditItem[]; config: CreditConfig; fonts: FontItem[] },
       options: ExportOptions,
       // Function to set manual progress on the credits component (0-1)
       setManualProgress: (p: number | null) => void,
     ): Promise<Blob | null> => {
+      const m = messages()
+      const { items, config } = project
       cancelRef.current = false
       setIsExporting(true)
       try {
-        if (options.engine === "strip" || options.engine === "webcodecs") {
-          const onProgress = (
-            phase: "rendering" | "finalizing",
-            framesDone: number,
-            totalFrames: number,
-            overall: number,
-          ) =>
-            setProgress({
-              phase,
-              currentFrame: framesDone,
-              totalFrames,
-              message: phase === "rendering" ? `Renderizando frames... ${framesDone}/${totalFrames}` : "Finalizando...",
-              overallProgress: overall,
-            })
-          const isCancelled = () => cancelRef.current
-          const blob =
+        setProgress({ ...IDLE, phase: "fonts", message: m.phaseFonts })
+        const fonts = await prepareFrameFonts(project.fonts, usedFamilies(items, config))
+        if (cancelRef.current) throw new CancelledError()
+        if (fonts.missing.length > 0 && !options.allowMissingFonts) {
+          throw new MissingFontsError(m.errMissingFonts(fonts.missing.join(", ")))
+        }
+
+        let blob: Blob | null
+        if (options.engine === "ffmpeg") {
+          blob = await exportWithFfmpeg(stageElement, config, options, fonts, setManualProgress)
+        } else {
+          const shared = {
+            stageElement,
+            pixelRatio: options.pixelRatio,
+            fps: options.fps,
+            quality: options.quality,
+            timing: options.timing,
+            range: options.range,
+            fonts,
+            setManualProgress,
+            isCancelled: () => cancelRef.current,
+            onProgress: (phase: "rendering" | "finalizing", done: number, total: number, overall: number) =>
+              setProgress({
+                phase,
+                currentFrame: done,
+                totalFrames: total,
+                message: phase === "rendering" ? m.phaseRendering(done, total) : m.phaseFinalizing,
+                overallProgress: overall,
+              }),
+          }
+          blob =
             options.engine === "strip"
-              ? await exportScrollStrip({
-                  stageElement,
-                  items,
-                  config,
-                  pixelRatio: options.pixelRatio,
-                  fps: options.fps,
-                  quality: options.quality,
-                  duration: options.duration,
-                  range: options.range,
-                  setManualProgress,
-                  onProgress,
-                  isCancelled,
-                })
+              ? await exportScrollStrip({ ...shared, items, config })
               : await exportWithWebCodecs({
-                  stageElement,
+                  ...shared,
                   width: options.width,
                   height: options.height,
-                  pixelRatio: options.pixelRatio,
-                  fps: options.fps,
-                  quality: options.quality,
-                  duration: options.duration,
-                  range: options.range,
                   backgroundColor: config.useGradient ? undefined : config.backgroundColor,
-                  setManualProgress,
-                  isCancelled,
-                  onProgress,
                 })
-          if (!blob) {
-            setProgress({ phase: "idle", currentFrame: 0, totalFrames: 0, message: "Exportación cancelada", overallProgress: 0 })
-            return null
-          }
-          setProgress({ phase: "done", currentFrame: 0, totalFrames: 0, message: "Video exportado correctamente", overallProgress: 1 })
-          return blob
         }
-
-        // 1. Load ffmpeg
-        setProgress({
-          phase: "loading-ffmpeg",
-          currentFrame: 0,
-          totalFrames: 0,
-          message: "Cargando motor de video (ffmpeg)...",
-          overallProgress: 0.02,
-        })
-        const ffmpeg = await loadFfmpeg()
-
-        const frames = frameWindow(options.duration, options.fps, options.range)
-        const totalFrames = frames.count
-        const { crf, preset } = QUALITY_PRESETS[options.quality]
-
-        // 2. Capture frames one by one
-        setProgress({
-          phase: "capturing",
-          currentFrame: 0,
-          totalFrames,
-          message: `Capturando frames... 0/${totalFrames}`,
-          overallProgress: 0.05,
-        })
-
-        // Cleanup any previous frames in MEMFS
-        try {
-          const prevFiles = await ffmpeg.listDir("/")
-          for (const f of prevFiles) {
-            if (f.name.startsWith("frame_") && f.name.endsWith(".png")) {
-              try {
-                ffmpeg.deleteFile(f.name)
-              } catch {
-                // ignore
-              }
-            }
-          }
-        } catch {
-          // ignore
-        }
-
-        // Embedded fonts (Google + uploaded), subset per frame: see createFrameFontEmbedder
-        const fonts = createFrameFontEmbedder()
-
-        for (let i = 0; i < totalFrames; i++) {
-          if (cancelRef.current) {
-            setProgress({
-              phase: "idle",
-              currentFrame: 0,
-              totalFrames: 0,
-              message: "Exportación cancelada",
-              overallProgress: 0,
-            })
-            setIsExporting(false)
-            return null
-          }
-
-          const p = frameProgress(i, frames)
-          setManualProgress(p)
-
-          // Wait for React to paint (two RAFs ensure layout is committed)
-          await new Promise<void>((resolve) => {
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-          })
-          // Small extra delay for fonts/images to settle
-          await new Promise((r) => setTimeout(r, 16))
-
-          // On first frame, collect the embeddable font faces for all subsequent captures
-          if (i === 0) await fonts.prepare()
-          const fontEmbedCSS = fonts.cssFor(stageElement)
-
-          // Capture frame as PNG
-          // Suppress CORS errors from html-to-image trying to read Google Fonts CSS rules
-          // (we handle font embedding ourselves via fontEmbedCSS)
-          const originalConsoleError = console.error
-          console.error = function (...args: unknown[]) {
-            const msg = args.map(a => (typeof a === "string" ? a : (a as { message?: string })?.message || "")).join(" ")
-            if (
-              msg.includes("cssRules") ||
-              msg.includes("CSSStyleSheet") ||
-              msg.includes("Cannot access rules") ||
-              msg.includes("Error loading remote stylesheet") ||
-              msg.includes("Failed to fetch")
-            ) {
-              return // suppress known html-to-image CORS noise
-            }
-            originalConsoleError.apply(console, args as never)
-          }
-          let dataUrl: string
-          try {
-            dataUrl = await toPng(stageElement, {
-              width: options.width,
-              height: options.height,
-              cacheBust: true,
-              pixelRatio: options.pixelRatio,
-              // Provide embedded fonts CSS to avoid CORS issues with Google Fonts CDN.
-              // When provided, html-to-image skips its own (CORS-blocked) font collection.
-              // An empty subset is still "provided": html-to-image checks != null.
-              fontEmbedCSS: fontEmbedCSS ?? undefined,
-              skipFonts: fontEmbedCSS !== null,
-              backgroundColor: config.useGradient
-                ? undefined
-                : config.backgroundColor,
-            })
-          } catch (err) {
-            originalConsoleError.call(console, "Frame capture failed", err)
-            throw new Error(`No se pudo capturar el frame ${i}`)
-          } finally {
-            console.error = originalConsoleError
-          }
-
-          // Convert to Uint8Array
-          const response = await fetch(dataUrl)
-          const arrayBuffer = await response.arrayBuffer()
-          const frameName = `frame_${String(i).padStart(5, "0")}.png`
-          await ffmpeg.writeFile(frameName, new Uint8Array(arrayBuffer))
-
-          const captureProgress = (i + 1) / totalFrames
-          setProgress({
-            phase: "capturing",
-            currentFrame: i + 1,
-            totalFrames,
-            message: `Capturando frames... ${i + 1}/${totalFrames}`,
-            overallProgress: 0.05 + captureProgress * 0.55,
-          })
-
-          // Yield to UI thread so the progress bar updates
-          await new Promise((r) => setTimeout(r, 0))
-        }
-
-        // 3. Encode
-        setProgress({
-          phase: "encoding",
-          currentFrame: totalFrames,
-          totalFrames,
-          message: "Codificando video MP4...",
-          overallProgress: 0.6,
-        })
-
-        const outputFile = options.format === "mp4" ? "output.mp4" : "output.webm"
-        const codec = options.format === "mp4" ? "libx264" : "libvpx-vp9"
-        const pixFmt = options.format === "mp4" ? "-pix_fmt" : "-b:v"
-        const pixVal = options.format === "mp4" ? "yuv420p" : "1M"
-
-        const args =
-          options.format === "mp4"
-            ? [
-                "-framerate",
-                String(options.fps),
-                "-i",
-                "frame_%05d.png",
-                "-c:v",
-                codec,
-                // Force even dimensions (required by yuv420p / H.264) in case the
-                // scale multiplier produced an odd width or height.
-                "-vf",
-                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                pixFmt,
-                pixVal,
-                "-preset",
-                preset,
-                "-crf",
-                crf,
-                "-movflags",
-                "+faststart",
-                outputFile,
-              ]
-            : [
-                "-framerate",
-                String(options.fps),
-                "-i",
-                "frame_%05d.png",
-                "-c:v",
-                codec,
-                pixFmt,
-                pixVal,
-                outputFile,
-              ]
-
-        await ffmpeg.exec(args)
-
-        // 4. Read and return
-        setProgress({
-          phase: "finalizing",
-          currentFrame: totalFrames,
-          totalFrames,
-          message: "Finalizando...",
-          overallProgress: 0.97,
-        })
-
-        const data = await ffmpeg.readFile(outputFile)
-        const mime = options.format === "mp4" ? "video/mp4" : "video/webm"
-        const blob = new Blob([data as BlobPart], { type: mime })
-
-        // Cleanup MEMFS to free memory
-        try {
-          for (let i = 0; i < totalFrames; i++) {
-            const frameName = `frame_${String(i).padStart(5, "0")}.png`
-            ffmpeg.deleteFile(frameName)
-          }
-          ffmpeg.deleteFile(outputFile)
-        } catch {
-          // ignore
-        }
-
-        setProgress({
-          phase: "done",
-          currentFrame: totalFrames,
-          totalFrames,
-          message: "Video exportado correctamente",
-          overallProgress: 1,
-        })
-
+        if (!blob || cancelRef.current) throw new CancelledError()
+        setProgress({ ...IDLE, phase: "done", message: m.phaseDone, overallProgress: 1 })
         return blob
       } catch (err) {
         // Cancelling during encoding terminates the ffmpeg worker, which makes
-        // the pending exec/readFile reject: report a cancel, not an error.
-        if (cancelRef.current) {
-          setProgress({
-            phase: "idle",
-            currentFrame: 0,
-            totalFrames: 0,
-            message: "Exportación cancelada",
-            overallProgress: 0,
-          })
+        // the pending call reject: report a cancel, not an error.
+        if (cancelRef.current || err instanceof CancelledError) {
+          setProgress(IDLE)
           return null
         }
-        console.error("Export failed", err)
+        console.error("[titulus] export failed", err)
+        // An instance that failed (out of memory, for one) cannot be trusted again.
+        if (options.engine === "ffmpeg" && !(err instanceof MissingFontsError)) dropFfmpeg()
         setProgress({
+          ...IDLE,
           phase: "error",
-          currentFrame: 0,
-          totalFrames: 0,
-          message: err instanceof Error ? err.message : "Error desconocido en la exportación",
-          overallProgress: 0,
+          message: err instanceof Error && err.message ? err.message : m.errUnknown,
+          missingFonts: err instanceof MissingFontsError,
         })
         return null
       } finally {
         setIsExporting(false)
       }
     },
-    [loadFfmpeg],
+    [exportWithFfmpeg],
   )
 
   const cancelExport = React.useCallback(() => {
@@ -391,19 +289,10 @@ export function useVideoExport() {
     // During ffmpeg.exec the capture-loop check never runs, so kill the worker
     // to abort the encode. A terminated instance can't be reused: drop it and
     // let the next export load a fresh one.
-    ffmpegRef.current?.terminate()
-    ffmpegRef.current = null
+    dropFfmpeg()
   }, [])
 
-  const reset = React.useCallback(() => {
-    setProgress({
-      phase: "idle",
-      currentFrame: 0,
-      totalFrames: 0,
-      message: "",
-      overallProgress: 0,
-    })
-  }, [])
+  const reset = React.useCallback(() => setProgress(IDLE), [])
 
   return { isExporting, progress, exportVideo, cancelExport, reset }
 }

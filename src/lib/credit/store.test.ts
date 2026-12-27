@@ -1,10 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import {
   useCreditStore,
+  useHistory,
   resolveAlignment,
-  mergePersistedConfig,
+  undo,
+  redo,
 } from "./store"
 import { CreditItem, CreditConfig, DEFAULT_CONFIG } from "./types"
+import { setLang } from "@/lib/i18n"
+
+setLang("es")
 
 const baseItems: CreditItem[] = [
   { id: "a", type: "text", text: "A" },
@@ -19,15 +24,6 @@ beforeEach(() => {
     config: { ...DEFAULT_CONFIG },
     selectedItemId: null,
     projectName: "Test",
-  })
-})
-
-describe("setHasHydrated", () => {
-  it("flips the hydration flag", () => {
-    useCreditStore.getState().setHasHydrated(false)
-    expect(useCreditStore.getState()._hasHydrated).toBe(false)
-    useCreditStore.getState().setHasHydrated(true)
-    expect(useCreditStore.getState()._hasHydrated).toBe(true)
   })
 })
 
@@ -363,25 +359,104 @@ describe("seek/active channels and addItem placeholder", () => {
   })
 })
 
-describe("mergePersistedConfig", () => {
-  it("backfills missing keys from DEFAULT_CONFIG", () => {
-    const merged = mergePersistedConfig({ scrollSpeed: 99 } as Partial<typeof DEFAULT_CONFIG>)
-    expect(merged.scrollSpeed).toBe(99)
-    expect(merged.spacerHeight).toBe(DEFAULT_CONFIG.spacerHeight)
-    expect(merged.dividerStyle).toBe(DEFAULT_CONFIG.dividerStyle)
-    expect(merged.dividerColor).toBe(DEFAULT_CONFIG.dividerColor)
+describe("undo and redo", () => {
+  const texts = () => useCreditStore.getState().items.map((i) => i.text)
+
+  it("undoes an import whole, and redoes it", () => {
+    const s = useCreditStore.getState()
+    s.updateConfig({ scrollSpeed: 111 })
+    s.importProject(JSON.stringify({ projectName: "Otro", items: [{ id: "z", type: "text", text: "Z" }], config: { scrollSpeed: 7 } }))
+    expect(texts()).toEqual(["Z"])
+    undo()
+    expect(texts()).toEqual(["A", "B", "C"])
+    expect(useCreditStore.getState().config.scrollSpeed).toBe(111)
+    expect(useCreditStore.getState().projectName).toBe("Test")
+    redo()
+    expect(texts()).toEqual(["Z"])
+    expect(useCreditStore.getState().projectName).toBe("Otro")
   })
 
-  it("backfills timeline/wrap/safe-margin keys for older persisted state", () => {
-    const merged = mergePersistedConfig({ paddingX: 40 } as Partial<typeof DEFAULT_CONFIG>)
-    expect(merged.paddingX).toBe(40)
-    expect(merged.respectSafeMargins).toBe(false)
-    expect(merged.noWrap).toBe(false)
-    expect(merged.textBoxWidth).toBe(100)
+  it("undoes clearing the list and lets go of a selection that no longer exists", () => {
+    useCreditStore.getState().clearItems()
+    undo()
+    expect(texts()).toEqual(["A", "B", "C"])
+    useCreditStore.getState().addItem("text", "D")
+    expect(useCreditStore.getState().selectedItemId).not.toBeNull()
+    undo()
+    expect(useCreditStore.getState().selectedItemId).toBeNull()
   })
 
-  it("returns full defaults when given undefined", () => {
-    expect(mergePersistedConfig(undefined)).toEqual(DEFAULT_CONFIG)
+  it("a new change forgets what could be redone", () => {
+    useCreditStore.getState().removeItem("a")
+    undo()
+    expect(useHistory.getState().canRedo).toBe(true)
+    useCreditStore.getState().removeItem("b")
+    expect(useHistory.getState().canRedo).toBe(false)
+  })
+
+  it("selecting and playing are not steps", () => {
+    useCreditStore.getState().removeItem("a")
+    useCreditStore.getState().selectItem("b")
+    useCreditStore.getState().setPlaying(true)
+    undo()
+    expect(texts()).toEqual(["A", "B", "C"])
+  })
+})
+
+describe("applyPreset", () => {
+  it("changes the look and leaves the format, the mode, the speed and the background image", () => {
+    const own = {
+      mode: "appearing", stageRatio: "9:16", stageWidth: 405, stageHeight: 720, scrollSpeed: 150,
+      backgroundImage: "data:image/png;base64,AA", alignment: "left", itemSpacing: 5, dividerThickness: 9, loop: false,
+    } as const
+    useCreditStore.getState().updateConfig({ ...own, textBlur: 6 })
+    useCreditStore.getState().applyPreset("epic")
+    const { config } = useCreditStore.getState()
+    expect(config).toMatchObject(own)
+    expect(config.fontFamily).toBe("'Cinzel', serif")
+    expect(config.textColor).toBe("#d4af37")
+    expect(config.textBlur).toBe(0)
+  })
+
+  it("brings its font back when it had been removed from the list", () => {
+    const cinzel = useCreditStore.getState().fonts.filter((f) => f.name === "Cinzel")
+    cinzel.forEach((f) => useCreditStore.getState().removeFont(f.id))
+    useCreditStore.getState().applyPreset("epic")
+    expect(useCreditStore.getState().fonts.filter((f) => f.name === "Cinzel")).toHaveLength(1)
+  })
+})
+
+describe("importProject with damaged data", () => {
+  const load = (extra: object) =>
+    useCreditStore.getState().importProject(JSON.stringify({ items: [{ id: "a", type: "text", text: "x" }], config: {}, ...extra }))
+
+  it("drops fonts that are not fonts", () => {
+    expect(load({ fonts: [null, 3, { id: "i", name: "Inter", source: "google", family: "'Inter', sans-serif" }] })).toBe(true)
+    expect(useCreditStore.getState().fonts.map((f) => f.name)).toEqual(["Inter"])
+  })
+
+  it("puts the default in every setting of the wrong type or out of range", () => {
+    expect(load({ config: { stageWidth: 0, fontSize: "abc", lineHeight: null, mode: "x", scrollSpeed: 90, backgroundImage: "https://x.test/a.png" } })).toBe(true)
+    expect(useCreditStore.getState().config).toEqual({ ...DEFAULT_CONFIG, scrollSpeed: 90 })
+  })
+
+  it("gives repeated items an id of their own", () => {
+    expect(load({ items: [{ id: "a", type: "text", text: "1" }, { id: "a", type: "text", text: "2" }] })).toBe(true)
+    const { items } = useCreditStore.getState()
+    expect(items.map((i) => i.text)).toEqual(["1", "2"])
+    expect(new Set(items.map((i) => i.id)).size).toBe(2)
+  })
+
+  it("splits the lines that a run has inside", () => {
+    expect(load({ items: [{ id: "a", type: "text", text: "Uno\r\nDos", rich: [[{ text: "Uno\r\nDos", style: { bold: true } }]] }] })).toBe(true)
+    const [item] = useCreditStore.getState().items
+    expect(item.text).toBe("Uno\nDos")
+    expect(item.rich).toEqual([[{ text: "Uno", style: { bold: true } }], [{ text: "Dos", style: { bold: true } }]])
+  })
+
+  it("declares an uploaded font by its name, quotes included", () => {
+    expect(load({ fonts: [{ id: "c", name: "L'Art", source: "custom", family: "'L'Art'", url: "data:font/ttf;base64,AA" }] })).toBe(true)
+    expect(useCreditStore.getState().fonts[0].family).toBe("'L\\'Art'")
   })
 })
 

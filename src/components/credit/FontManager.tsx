@@ -4,7 +4,19 @@ import * as React from "react"
 import { Plus, Trash2, Upload, Search, Type } from "lucide-react"
 import { useCreditStore } from "@/lib/credit/store"
 import { useShallow } from "zustand/react/shallow"
-import { GOOGLE_FONTS, SYSTEM_FONTS, buildGoogleFontUrl, buildFontFaceRule, buildSystemFontFamily, fontFaceStyleId } from "@/lib/credit/fonts"
+import {
+  FONT_FACE_ID,
+  GOOGLE_FONTS,
+  SYSTEM_FONTS,
+  buildCatalogSampleUrl,
+  buildFontFaceRule,
+  buildGoogleFontFamily,
+  buildGoogleFontUrl,
+  buildSystemFontFamily,
+  cssFamilyName,
+  findFont,
+} from "@/lib/credit/fonts"
+import { useMessages } from "@/lib/i18n"
 import { FontItem } from "@/lib/credit/types"
 import { fontInUseByItems } from "@/lib/credit/rich"
 import {
@@ -23,38 +35,16 @@ import { toast } from "sonner"
 import { v4 as uuid } from "uuid"
 
 export function FontManager() {
-  const { fonts, addFont, removeFont, config, updateConfig, items } = useCreditStore(
-    useShallow((s) => ({ fonts: s.fonts, addFont: s.addFont, removeFont: s.removeFont, config: s.config, updateConfig: s.updateConfig, items: s.items })),
+  const m = useMessages()
+  const { fonts, addFont, removeFont, updateFont, config, updateConfig, items } = useCreditStore(
+    useShallow((s) => ({ fonts: s.fonts, addFont: s.addFont, removeFont: s.removeFont, updateFont: s.updateFont, config: s.config, updateConfig: s.updateConfig, items: s.items })),
   )
   const [open, setOpen] = React.useState(false)
   const [search, setSearch] = React.useState("")
 
-  // Inject Google Fonts links dynamically
-  React.useEffect(() => {
-    if (!open) return
-    const googleFonts = fonts.filter((f) => f.source === "google")
-    const links: HTMLLinkElement[] = []
-    const existingHrefs = new Set(
-      Array.from(document.querySelectorAll("link[rel='stylesheet']")).map(
-        (l) => (l as HTMLLinkElement).href,
-      ),
-    )
-    googleFonts.forEach((f) => {
-      // f.name is the plain family name; f.family is the CSS value
-      // ("'Inter', sans-serif") and produces a malformed Google Fonts URL.
-      const url = buildGoogleFontUrl(f.name, f.weights || ["400", "700"])
-      if (!existingHrefs.has(url)) {
-        const link = document.createElement("link")
-        link.rel = "stylesheet"
-        link.href = url
-        document.head.appendChild(link)
-        links.push(link)
-      }
-    })
-    return () => {
-      // Don't remove — keep them cached for the preview
-    }
-  }, [open, fonts])
+  const [tab, setTab] = React.useState("mine")
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
+  useCatalogSamples(open && tab === "google")
 
   const filteredGoogleFonts = React.useMemo(() => {
     const q = search.toLowerCase().trim()
@@ -66,52 +56,10 @@ export function FontManager() {
     )
   }, [search])
 
-  const addGoogleFont = (family: string, category: string, weights: string[]) => {
-    const exists = fonts.some(
-      (f) => f.source === "google" && f.family === family,
-    )
-    if (exists) {
-      toast.info(`"${family}" ya está en tu lista`)
-      return
-    }
-    const newFont: FontItem = {
-      id: uuid(),
-      name: family,
-      source: "google",
-      family: `'${family}', ${category}`,
-      category,
-      weights,
-    }
-    // Inject the stylesheet immediately
-    const url = buildGoogleFontUrl(family, weights)
-    const existsLink = document.querySelector(`link[href="${url}"]`)
-    if (!existsLink) {
-      const link = document.createElement("link")
-      link.rel = "stylesheet"
-      link.href = url
-      document.head.appendChild(link)
-    }
-    addFont(newFont)
-    toast.success(`Fuente "${family}" añadida`)
-  }
-
-  const addSystemFont = (name: string, weights: string[]) => {
-    const family = buildSystemFontFamily(name)
-    const exists = fonts.some((f) => f.source === "system" && f.family === family)
-    if (exists) {
-      toast.info(`"${name}" ya está en tu lista`)
-      return
-    }
-    // System fonts live in the OS: no stylesheet or @font-face needed.
-    addFont({
-      id: uuid(),
-      name,
-      source: "system",
-      family,
-      category: "system",
-      weights,
-    })
-    toast.success(`Fuente "${name}" añadida`)
+  // FontLoader loads whatever is in the list.
+  const add = (font: Omit<FontItem, "id">) => {
+    addFont({ id: uuid(), ...font })
+    toast.success(m.fontAdded(font.name))
   }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -119,37 +67,30 @@ export function FontManager() {
     if (!files || files.length === 0) return
     for (const file of Array.from(files)) {
       if (!/\.(ttf|otf|woff|woff2)$/i.test(file.name)) {
-        toast.error(`Archivo no soportado: ${file.name}`)
+        toast.error(m.fontUnsupported(file.name))
         continue
       }
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result as string)
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-      })
-      const familyName = file.name.replace(/\.(ttf|otf|woff|woff2)$/i, "")
-      const newFont: FontItem = {
-        id: uuid(),
-        name: familyName,
-        source: "custom",
-        family: `'${familyName}'`,
-        url: dataUrl,
+      const name = file.name.replace(/\.(ttf|otf|woff|woff2)$/i, "")
+      let url: string
+      try {
+        // The browser's own check that it is a font, before it goes into the project.
+        await new FontFace("titulus-check", await file.arrayBuffer()).load()
+        url = await readAsDataUrl(file)
+      } catch {
+        toast.error(m.fontUnreadable(file.name))
+        continue
       }
-      // Inject the @font-face rule. Same helper is used by FontLoader to
-      // re-inject it on every app load (the rule is not persisted, only font.url is).
-      const styleId = fontFaceStyleId(familyName)
-      let styleEl = document.getElementById(styleId) as HTMLStyleElement | null
-      if (!styleEl) {
-        styleEl = document.createElement("style")
-        styleEl.id = styleId
-        document.head.appendChild(styleEl)
+      // The same name again replaces the file: two fonts cannot share it.
+      const existing = findFont(useCreditStore.getState().fonts, "custom", name)
+      if (existing) {
+        updateFont(existing.id, { url })
+        toast.success(m.fontReplaced(name))
+      } else {
+        addFont({ id: uuid(), name, source: "custom", family: cssFamilyName(name), url })
+        toast.success(m.fontUploaded(name))
       }
-      styleEl.textContent = buildFontFaceRule(newFont.family, dataUrl)
-      addFont(newFont)
-      toast.success(`Fuente "${familyName}" subida`)
     }
-    e.target.value = ""
+    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   return (
@@ -157,22 +98,22 @@ export function FontManager() {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
           <Type className="h-4 w-4 mr-2" />
-          Gestionar fuentes
+          {m.manageFonts}
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="max-w-3xl max-h-[85vh]"
+        className="sm:max-w-3xl max-h-[85vh]"
         aria-describedby={undefined}
       >
         <DialogHeader>
-          <DialogTitle>Gestión de fuentes</DialogTitle>
+          <DialogTitle>{m.fontManagement}</DialogTitle>
         </DialogHeader>
-        <Tabs defaultValue="mine">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="mine">Mis fuentes ({fonts.length})</TabsTrigger>
+            <TabsTrigger value="mine">{m.myFonts(fonts.length)}</TabsTrigger>
             <TabsTrigger value="google">Google Fonts</TabsTrigger>
-            <TabsTrigger value="system">Sistema</TabsTrigger>
-            <TabsTrigger value="upload">Subir fuente</TabsTrigger>
+            <TabsTrigger value="system">{m.systemFonts}</TabsTrigger>
+            <TabsTrigger value="upload">{m.uploadFontTab}</TabsTrigger>
           </TabsList>
 
           {/* My fonts */}
@@ -181,7 +122,7 @@ export function FontManager() {
               <div className="space-y-2">
                 {fonts.length === 0 && (
                   <p className="text-sm text-muted-foreground text-center py-8">
-                    No tienes fuentes todavía. Añade desde Google Fonts o sube la tuya.
+                    {m.noFonts}
                   </p>
                 )}
                 {fonts.map((font) => (
@@ -193,11 +134,7 @@ export function FontManager() {
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-medium truncate">{font.name}</span>
                         <Badge variant="secondary" className="text-xs">
-                          {font.source === "google"
-                            ? "Google"
-                            : font.source === "custom"
-                              ? "Personalizada"
-                              : "Sistema"}
+                          {m[`source_${font.source}`]}
                         </Badge>
                         {font.category && (
                           <Badge variant="outline" className="text-xs">
@@ -216,27 +153,33 @@ export function FontManager() {
                       <Button
                         size="sm"
                         variant={config.fontFamily === font.family ? "default" : "outline"}
+                        aria-pressed={config.fontFamily === font.family}
+                        aria-label={`${config.fontFamily === font.family ? m.fontActive : m.fontUse}: ${font.name}`}
                         onClick={() => {
                           updateConfig({ fontFamily: font.family })
-                          toast.success(`Fuente activa: ${font.name}`)
+                          toast.success(m.fontNowActive(font.name))
                         }}
                       >
-                        {config.fontFamily === font.family ? "Activa" : "Usar"}
+                        {config.fontFamily === font.family ? m.fontActive : m.fontUse}
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
+                        aria-label={m.removeFont(font.name)}
+                        title={m.removeFont(font.name)}
                         onClick={() => {
-                          if (config.fontFamily === font.family) {
-                            toast.error("No puedes eliminar la fuente activa")
+                          // A repeated entry can go: the other one keeps the font.
+                          const repeated = fonts.some((f) => f !== font && f.family === font.family)
+                          if (!repeated && config.fontFamily === font.family) {
+                            toast.error(m.fontIsActive)
                             return
                           }
-                          if (fontInUseByItems(items, font.family)) {
-                            toast.error("No puedes eliminarla: la usa algún fragmento de texto")
+                          if (!repeated && fontInUseByItems(items, font.family)) {
+                            toast.error(m.fontInUse)
                             return
                           }
                           removeFont(font.id)
-                          toast.success(`Fuente eliminada: ${font.name}`)
+                          toast.success(m.fontRemoved(font.name))
                         }}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -254,7 +197,9 @@ export function FontManager() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Buscar fuente..."
+                  placeholder={m.searchFont}
+                  aria-label={m.searchFont}
+                  data-own-undo
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-9"
@@ -263,9 +208,7 @@ export function FontManager() {
               <ScrollArea className="h-[50vh] pr-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {filteredGoogleFonts.map((font) => {
-                    const added = fonts.some(
-                      (f) => f.source === "google" && f.family === font.family,
-                    )
+                    const added = !!findFont(fonts, "google", font.family)
                     return (
                       <div
                         key={font.family}
@@ -283,7 +226,7 @@ export function FontManager() {
                           <p
                             className="text-lg truncate"
                             style={{
-                              fontFamily: `'${font.family}', ${font.category}`,
+                              fontFamily: `${cssFamilyName(SAMPLE_PREFIX + font.family)}, ${buildGoogleFontFamily(font.family, font.category)}`,
                             }}
                           >
                             {font.family}
@@ -293,16 +236,23 @@ export function FontManager() {
                           size="sm"
                           variant={added ? "secondary" : "outline"}
                           disabled={added}
+                          aria-label={added ? undefined : m.addFont(font.family)}
                           onClick={() =>
-                            addGoogleFont(font.family, font.category, font.weights)
+                            add({
+                              name: font.family,
+                              source: "google",
+                              family: buildGoogleFontFamily(font.family, font.category),
+                              category: font.category,
+                              weights: font.weights,
+                            })
                           }
                         >
                           {added ? (
-                            "Añadida"
+                            m.added
                           ) : (
                             <>
                               <Plus className="h-4 w-4 mr-1" />
-                              Añadir
+                              {m.add}
                             </>
                           )}
                         </Button>
@@ -318,16 +268,13 @@ export function FontManager() {
           <TabsContent value="system">
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Fuentes instaladas en el sistema operativo. No requieren descarga,
-                pero el resultado depende de las fuentes disponibles en cada equipo.
+                {m.systemFontsHint}
               </p>
               <ScrollArea className="h-[50vh] pr-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {SYSTEM_FONTS.map((font) => {
                     const family = buildSystemFontFamily(font.family)
-                    const added = fonts.some(
-                      (f) => f.source === "system" && f.family === family,
-                    )
+                    const added = !!findFont(fonts, "system", font.family)
                     return (
                       <div
                         key={font.family}
@@ -350,14 +297,15 @@ export function FontManager() {
                           size="sm"
                           variant={added ? "secondary" : "outline"}
                           disabled={added}
-                          onClick={() => addSystemFont(font.family, font.weights)}
+                          aria-label={added ? undefined : m.addFont(font.family)}
+                          onClick={() => add({ name: font.family, source: "system", family, category: "system", weights: font.weights })}
                         >
                           {added ? (
-                            "Añadida"
+                            m.added
                           ) : (
                             <>
                               <Plus className="h-4 w-4 mr-1" />
-                              Añadir
+                              {m.add}
                             </>
                           )}
                         </Button>
@@ -374,38 +322,30 @@ export function FontManager() {
             <div className="space-y-4 py-4">
               <div className="border-2 border-dashed rounded-lg p-8 text-center">
                 <Upload className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
-                <p className="font-medium mb-1">Sube tu propia fuente</p>
+                <p className="font-medium mb-1">{m.uploadFont}</p>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Formatos soportados: .ttf, .otf, .woff, .woff2
+                  {m.uploadFontFormats}
                 </p>
-                <label>
-                  <input
-                    type="file"
-                    accept=".ttf,.otf,.woff,.woff2"
-                    multiple
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                  <Button asChild>
-                    <span>
-                      <Upload className="h-4 w-4 mr-2" />
-                      Seleccionar archivo
-                    </span>
-                  </Button>
-                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".ttf,.otf,.woff,.woff2"
+                  multiple
+                  aria-label={m.chooseFile}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                <Button onClick={() => fileInputRef.current?.click()}>
+                  <Upload className="h-4 w-4 mr-2" />
+                  {m.chooseFile}
+                </Button>
               </div>
               <div className="text-sm text-muted-foreground space-y-2">
-                <p className="font-medium text-foreground">Notas:</p>
+                <p className="font-medium text-foreground">{m.notes}</p>
                 <ul className="list-disc list-inside space-y-1 ml-2">
-                  <li>Las fuentes se cargan localmente en tu navegador.</li>
-                  <li>
-                    Para fines comerciales, asegúrate de tener la licencia adecuada
-                    de la fuente.
-                  </li>
-                  <li>
-                    Las fuentes grandes pueden tardar en cargarse. Se recomienda
-                    usar formatos <code>.woff2</code> para mejor compresión.
-                  </li>
+                  <li>{m.fontNote1}</li>
+                  <li>{m.fontNote2}</li>
+                  <li>{m.fontNote3}</li>
                 </ul>
               </div>
             </div>
@@ -416,40 +356,70 @@ export function FontManager() {
   )
 }
 
-// Component to inject all the user's Google Fonts on app load
+// Samples of the catalog: each font with only the letters of its own name, under
+// a name of its own so it never stands in for the whole font. Asked for once,
+// the first time the catalog is seen.
+const SAMPLE_PREFIX = "titulus-sample-"
+const SAMPLES_ID = "titulus-catalog-samples"
+
+function useCatalogSamples(wanted: boolean) {
+  React.useEffect(() => {
+    if (!wanted || document.getElementById(SAMPLES_ID)) return
+    const style = document.createElement("style")
+    style.id = SAMPLES_ID
+    document.head.appendChild(style)
+    fetch(buildCatalogSampleUrl())
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((css) => { style.textContent = css.replace(/font-family:\s*'/g, `$&${SAMPLE_PREFIX}`) })
+      .catch(() => style.remove()) // the names show in the fallback font; asked again next time
+  }, [wanted])
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+// Loads every font of the project's list into the page.
 export function FontLoader() {
   const fonts = useCreditStore((s) => s.fonts)
   React.useEffect(() => {
-    const googleFonts = fonts.filter((f) => f.source === "google")
-    const existingHrefs = new Set(
-      Array.from(document.querySelectorAll("link[rel='stylesheet']")).map(
-        (l) => (l as HTMLLinkElement).href,
-      ),
+    const links = new Set(
+      Array.from(document.querySelectorAll<HTMLLinkElement>("link[rel='stylesheet']")).map((l) => l.href),
     )
-    googleFonts.forEach((f) => {
+    for (const f of fonts) {
+      if (f.source !== "google") continue
       // f.name is the plain family name; f.family is the CSS value
       // ("'Inter', sans-serif") and produces a malformed Google Fonts URL.
       const url = buildGoogleFontUrl(f.name, f.weights || ["400", "700"])
-      if (!existingHrefs.has(url)) {
-        const link = document.createElement("link")
-        link.rel = "stylesheet"
-        link.href = url
-        document.head.appendChild(link)
+      if (links.has(url)) continue
+      const link = document.createElement("link")
+      link.rel = "stylesheet"
+      link.href = url
+      document.head.appendChild(link)
+      links.add(url)
+    }
+    // The @font-face of an uploaded font lives only in the page: made again on
+    // every load, and kept to what the list says (a replaced file, a removed font).
+    const uploaded = new Map(fonts.filter((f) => f.source === "custom" && f.url).map((f) => [FONT_FACE_ID + f.id, f]))
+    for (const el of document.querySelectorAll(`style[id^="${FONT_FACE_ID}"]`)) {
+      if (!uploaded.has(el.id)) el.remove()
+    }
+    for (const [id, f] of uploaded) {
+      const rule = buildFontFaceRule(f.family, f.url as string)
+      let el = document.getElementById(id)
+      if (el?.textContent === rule) continue
+      if (!el) {
+        el = document.createElement("style")
+        el.id = id
+        document.head.appendChild(el)
       }
-    })
-    // Re-inject @font-face for custom fonts: their rule lives only in the DOM,
-    // not in localStorage (only font.url is persisted), so it must be rebuilt
-    // on every load or the font won't render after a reload.
-    fonts
-      .filter((f) => f.source === "custom" && f.url)
-      .forEach((f) => {
-        const styleId = fontFaceStyleId(f.name)
-        if (document.getElementById(styleId)) return
-        const styleEl = document.createElement("style")
-        styleEl.id = styleId
-        styleEl.textContent = buildFontFaceRule(f.family, f.url as string)
-        document.head.appendChild(styleEl)
-      })
+      el.textContent = rule
+    }
   }, [fonts])
   return null
 }

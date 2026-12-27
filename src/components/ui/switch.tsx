@@ -4,11 +4,13 @@ import * as React from "react"
 import * as SwitchPrimitive from "@radix-ui/react-switch"
 
 import { cn } from "@/lib/utils"
+import { useFieldName } from "@/components/ui/field"
 
 function Switch({
   className,
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+  const labelledby = useFieldName(props)
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
@@ -17,6 +19,7 @@ function Switch({
         className
       )}
       {...props}
+      aria-labelledby={labelledby}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"

@@ -12,6 +12,7 @@ import { resolveTextStyle } from "@/lib/credit/textStyle"
 import { resolveImageWidth } from "@/lib/credit/image"
 import { resolveSafeInset } from "@/lib/credit/safeMargins"
 import { resolveBackgroundStyle } from "@/lib/credit/background"
+import type { PieceTiming } from "@/lib/credit/exportSettings"
 import { resolveOverlay, overlayStartSec, overlayOpacityAt } from "@/lib/credit/overlay"
 import { Box, visibleRange, leadingSpacerHeight } from "@/lib/credit/virtualize"
 import { RichText } from "./RichText"
@@ -24,8 +25,8 @@ interface ScrollCreditsProps {
   // When provided, overrides internal animation and sets progress directly (0-1)
   // Used for video export frame-by-frame capture
   manualProgress?: number | null
-  // When true, exposes the measured duration (in seconds) via onDurationChange
-  onDurationChange?: (durationSec: number) => void
+  // Reports the length of the piece: the scroll, and the final pause after it.
+  onTimingChange?: (timing: PieceTiming) => void
   // Reports current progress (0-1) during internal playback (for the timeline).
   onProgressChange?: (p: number) => void
   // Reports per-item geometry (offsets) plus content/container heights, so the
@@ -163,7 +164,7 @@ export function ScrollCredits({
   isPlaying,
   restartKey,
   manualProgress = null,
-  onDurationChange,
+  onTimingChange,
   onProgressChange,
   onLayoutChange,
   virtualize = false,
@@ -280,10 +281,11 @@ export function ScrollCredits({
 
   // Report duration to parent (for export)
   React.useEffect(() => {
-    if (!onDurationChange) return
-    const durationSec = getScrollDurationSec(contentHeight, containerHeight, config.scrollSpeed)
-    onDurationChange(durationSec + config.endPause)
-  }, [contentHeight, containerHeight, config.scrollSpeed, config.endPause, onDurationChange])
+    onTimingChange?.({
+      play: getScrollDurationSec(contentHeight, containerHeight, config.scrollSpeed),
+      hold: config.endPause,
+    })
+  }, [contentHeight, containerHeight, config.scrollSpeed, config.endPause, onTimingChange])
 
   // Report internal progress upward (timeline), but not in manual/export mode.
   React.useEffect(() => {

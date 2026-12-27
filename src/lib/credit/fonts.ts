@@ -1,6 +1,8 @@
 // Available Google Fonts (a curated selection)
 // Users can also add their own custom fonts via file upload
 
+import type { CreditConfig, CreditItem, FontItem } from "./types"
+
 export interface GoogleFont {
   family: string
   category: string
@@ -77,10 +79,13 @@ export const SYSTEM_FONTS: GoogleFont[] = [
 // @font-face rule only exists in the DOM. These helpers rebuild that rule so it
 // can be injected on upload and re-injected on every app load.
 
-// Stable <style> id for a custom font, derived from its name.
-export function fontFaceStyleId(name: string): string {
-  return `font-face-${name.toLowerCase().replace(/[^a-z0-9]/g, "-")}`
+// A font name as a CSS string: quotes and backslashes in it are escaped.
+export function cssFamilyName(name: string): string {
+  return `'${name.replace(/[\\']/g, "\\$&").replace(/[\n\r\f]/g, " ")}'`
 }
+
+// Prefix of the <style> ids of uploaded fonts; the font's id follows.
+export const FONT_FACE_ID = "font-face-"
 
 // Map a data URL's MIME type to a CSS @font-face format() hint.
 // Returns undefined when unknown (e.g. application/octet-stream); the browser
@@ -112,6 +117,35 @@ export function buildFontFaceRule(family: string, dataUrl: string): string {
   const fmt = fontFormatFromDataUrl(dataUrl)
   const src = fmt ? `url("${dataUrl}") format('${fmt}')` : `url("${dataUrl}")`
   return `@font-face { font-family: ${family}; src: ${src}; font-display: swap; }`
+}
+
+// The catalog's categories are not all CSS generic families.
+const CATEGORY_FALLBACKS: Record<string, string> = { display: "sans-serif", handwriting: "cursive" }
+
+export function buildGoogleFontFamily(family: string, category: string): string {
+  return `${cssFamilyName(family)}, ${CATEGORY_FALLBACKS[category] ?? category}`
+}
+
+// Same font already in the list. By name: the CSS value carries a fallback that
+// has changed over time.
+export function findFont(fonts: FontItem[], source: FontItem["source"], name: string): FontItem | undefined {
+  return fonts.find((f) => f.source === source && f.name === name)
+}
+
+// Families used by the project: the global one and those of the text runs.
+export function usedFamilies(items: CreditItem[], config: CreditConfig): Set<string> {
+  const used = new Set([config.fontFamily])
+  for (const item of items) {
+    for (const line of item.rich ?? []) for (const run of line) if (run.style?.fontFamily) used.add(run.style.fontFamily)
+  }
+  return used
+}
+
+// One stylesheet with only the letters each catalog name needs, for its sample.
+export function buildCatalogSampleUrl(): string {
+  const letters = [...new Set(GOOGLE_FONTS.map((f) => f.family).join(""))].sort().join("")
+  const families = GOOGLE_FONTS.map((f) => `family=${f.family.replace(/ /g, "+")}`).join("&")
+  return `https://fonts.googleapis.com/css2?${families}&text=${encodeURIComponent(letters)}&display=swap`
 }
 
 // Build the Google Fonts CSS URL for a given font family and weights

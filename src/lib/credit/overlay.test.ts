@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { resolveOverlay, overlayOpacityAt, overlayStartSec, OVERLAY_DEFAULTS } from "./overlay"
-import { isValidImportedItems } from "./store"
+import { sanitizeItems } from "./sanitize"
 import { CreditItem } from "./types"
 
 function overlay(patch: Partial<CreditItem> = {}): CreditItem {
@@ -71,6 +71,7 @@ describe("overlayStartSec", () => {
 
 describe("overlay import", () => {
   it("accepts overlay items in imported projects", () => {
-    expect(isValidImportedItems([overlay({ imageSrc: "data:image/png;base64,AA", overlayX: 80 })])).toBe(true)
+    const item = overlay({ imageSrc: "data:image/png;base64,AA", overlayX: 80 })
+    expect(sanitizeItems([item])).toEqual([item])
   })
 })

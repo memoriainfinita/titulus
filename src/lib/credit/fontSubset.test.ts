@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { normalizeFamily, parseFontFaces, selectFontFaces } from "./fontSubset"
+import { normalizeFamily, parseFontFaces, selectFontFaces, splitFamilies } from "./fontSubset"
 import { buildFontFaceRule } from "./fonts"
 
 const face = (family: string, weight: string, style: string, range?: string) =>
@@ -12,6 +12,13 @@ describe("normalizeFamily", () => {
   it("strips quotes and lowercases", () => {
     expect(normalizeFamily(` "Playfair Display" `)).toBe("playfair display")
     expect(normalizeFamily("'Inter'")).toBe("inter")
+  })
+})
+
+describe("splitFamilies", () => {
+  it("does not split a quoted name with commas", () => {
+    expect(splitFamilies(`"Font, Bold", 'L\\'Art', serif`)).toEqual([`"Font, Bold"`, `'L\\'Art'`, "serif"])
+    expect(normalizeFamily(`'L\\'Art'`)).toBe("l'art")
   })
 })
 

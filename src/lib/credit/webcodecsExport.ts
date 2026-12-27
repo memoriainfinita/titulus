@@ -2,12 +2,14 @@
 
 import { toCanvas } from "html-to-image"
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } from "mediabunny"
-import { createFrameFontEmbedder } from "@/lib/credit/fontEmbed"
+import type { FrameFonts } from "@/lib/credit/fontEmbed"
+import { messages } from "@/lib/i18n"
 import {
   ExportQuality,
   WEBCODECS_QUALITY,
   evenDimension,
   ExportRange,
+  PieceTiming,
   frameProgress,
   frameTiming,
   frameWindow,
@@ -21,11 +23,12 @@ export interface WebCodecsExportParams {
   pixelRatio: number
   fps: number
   quality: ExportQuality
-  duration: number
+  timing: PieceTiming
   // Only this part of the timeline; null = the whole piece.
   range: ExportRange | null
   backgroundColor: string | undefined
   setManualProgress: (p: number) => void
+  fonts: FrameFonts
   onProgress: (phase: "rendering" | "finalizing", framesDone: number, totalFrames: number, overall: number) => void
   isCancelled: () => boolean
 }
@@ -48,7 +51,7 @@ export async function canExportWithWebCodecs(width: number, height: number, qual
 // Per frame: deterministic render -> toCanvas -> staging canvas -> hardware H.264.
 // Returns null when cancelled.
 export async function exportWithWebCodecs(p: WebCodecsExportParams): Promise<Blob | null> {
-  const frames = frameWindow(p.duration, p.fps, p.range)
+  const frames = frameWindow(p.timing, p.fps, p.range)
   const totalFrames = frames.count
   const outWidth = evenDimension(p.width * p.pixelRatio)
   const outHeight = evenDimension(p.height * p.pixelRatio)
@@ -58,7 +61,7 @@ export async function exportWithWebCodecs(p: WebCodecsExportParams): Promise<Blo
   staging.width = outWidth
   staging.height = outHeight
   const ctx = staging.getContext("2d")
-  if (!ctx) throw new Error("No se pudo crear el canvas de exportación")
+  if (!ctx) throw new Error(messages().errCanvas)
 
   const quality = new Quality(WEBCODECS_QUALITY[p.quality])
   // Machines without a hardware H.264 encoder reject "prefer-hardware" even
@@ -85,20 +88,17 @@ export async function exportWithWebCodecs(p: WebCodecsExportParams): Promise<Blo
 
   try {
     await output.start()
-    const fonts = createFrameFontEmbedder()
-
     for (let i = 0; i < totalFrames; i++) {
       if (p.isCancelled()) {
         await output.cancel()
         return null
       }
 
-      p.setManualProgress(frameProgress(i, frames))
+      p.setManualProgress(frameProgress(i, frames, p.fps, p.timing))
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
       await new Promise((r) => setTimeout(r, 16))
-      if (i === 0) await fonts.prepare()
 
-      const frame = await captureFrame(p, fonts.cssFor(p.stageElement))
+      const frame = await captureFrame(p, p.fonts.cssFor(p.stageElement))
       // Alpha is dropped by H.264; paint black first like the FFmpeg path did.
       ctx.fillStyle = "#000"
       ctx.fillRect(0, 0, outWidth, outHeight)
@@ -118,7 +118,7 @@ export async function exportWithWebCodecs(p: WebCodecsExportParams): Promise<Blo
     await output.finalize()
 
     const buffer = output.target.buffer
-    if (!buffer) throw new Error("El codificador no devolvió datos")
+    if (!buffer) throw new Error(messages().errNoData)
     return new Blob([buffer], { type: "video/mp4" })
   } catch (err) {
     if (output.state !== "finalized" && output.state !== "canceled") await output.cancel().catch(() => {})
@@ -126,7 +126,7 @@ export async function exportWithWebCodecs(p: WebCodecsExportParams): Promise<Blo
   }
 }
 
-async function captureFrame(p: WebCodecsExportParams, fontEmbedCSS: string | null): Promise<HTMLCanvasElement> {
+async function captureFrame(p: WebCodecsExportParams, fontEmbedCSS: string): Promise<HTMLCanvasElement> {
   // Same CORS-noise filter as the FFmpeg path (fonts are embedded via fontEmbedCSS).
   const originalConsoleError = console.error
   console.error = (...args: unknown[]) => {
@@ -144,9 +144,8 @@ async function captureFrame(p: WebCodecsExportParams, fontEmbedCSS: string | nul
       width: p.width,
       height: p.height,
       pixelRatio: p.pixelRatio,
-      // An empty subset is still "provided": html-to-image checks != null.
-      fontEmbedCSS: fontEmbedCSS ?? undefined,
-      skipFonts: fontEmbedCSS !== null,
+      fontEmbedCSS,
+      skipFonts: true,
       backgroundColor: p.backgroundColor,
     })
   } finally {

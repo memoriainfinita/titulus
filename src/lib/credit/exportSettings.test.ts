@@ -71,39 +71,52 @@ describe("normalizeRange", () => {
 })
 
 describe("frameWindow", () => {
-  it("without a range covers every frame, as before", () => {
-    expect(frameWindow(38.05, 30, null)).toEqual({ first: 0, count: 1142, total: 1142 })
+  const plain = (play: number) => ({ play, hold: 0 })
+
+  it("without a range covers the piece and its still tail", () => {
+    expect(frameWindow(plain(38.05), 30, null)).toEqual({ first: 0, count: 1142 })
+    expect(frameWindow({ play: 10, hold: 3 }, 30, null)).toEqual({ first: 0, count: 390 })
   })
 
   it("the full range equals no range", () => {
-    expect(frameWindow(10, 30, { start: 0, end: 1 })).toEqual(frameWindow(10, 30, null))
+    const t = { play: 10, hold: 3 }
+    expect(frameWindow(t, 30, { start: 0, end: 1 })).toEqual(frameWindow(t, 30, null))
   })
 
-  it("maps a range onto the full export's frames", () => {
-    // 101 frames: progress k/100 per frame
-    expect(frameWindow(101 / 30, 30, { start: 0.25, end: 0.5 })).toEqual({ first: 25, count: 26, total: 101 })
+  it("maps a range onto the frames of the full export, by time", () => {
+    expect(frameWindow({ play: 10, hold: 5 }, 10, { start: 0.25, end: 0.5 })).toEqual({ first: 25, count: 26 })
   })
 
   it("a range shorter than a frame still yields one frame", () => {
-    expect(frameWindow(101 / 30, 30, { start: 0.251, end: 0.252 }).count).toBe(1)
+    expect(frameWindow(plain(10), 10, { start: 0.251, end: 0.252 }).count).toBe(1)
   })
 })
 
 describe("frameProgress", () => {
-  it("without a range reproduces i / (total - 1)", () => {
-    const w = frameWindow(101 / 30, 30, null)
-    expect(frameProgress(0, w)).toBe(0)
-    expect(frameProgress(50, w)).toBeCloseTo(0.5)
-    expect(frameProgress(100, w)).toBe(1)
+  it("goes at the speed of the piece, whatever the tail", () => {
+    for (const hold of [0, 3]) {
+      const t = { play: 10, hold }
+      const w = frameWindow(t, 30, null)
+      expect(frameProgress(0, w, 30, t)).toBe(0)
+      expect(frameProgress(150, w, 30, t)).toBeCloseTo(0.5) // 5 s of 10
+    }
   })
 
-  it("with a range starts at the first frame's progress", () => {
-    const w = frameWindow(101 / 30, 30, { start: 0.25, end: 0.5 })
-    expect(frameProgress(0, w)).toBeCloseTo(0.25)
-    expect(frameProgress(w.count - 1, w)).toBeCloseTo(0.5)
+  it("stays at the end during the tail", () => {
+    const t = { play: 10, hold: 3 }
+    const w = frameWindow(t, 30, null)
+    expect(frameProgress(300, w, 30, t)).toBe(1)
+    expect(frameProgress(w.count - 1, w, 30, t)).toBe(1)
   })
 
-  it("returns 0 when there is a single frame", () => {
-    expect(frameProgress(0, { first: 0, count: 1, total: 1 })).toBe(0)
+  it("with a range starts at the in point", () => {
+    const t = { play: 10, hold: 3 }
+    const w = frameWindow(t, 10, { start: 0.25, end: 0.5 })
+    expect(frameProgress(0, w, 10, t)).toBeCloseTo(0.25)
+    expect(frameProgress(w.count - 1, w, 10, t)).toBeCloseTo(0.5)
+  })
+
+  it("returns 0 for an empty piece", () => {
+    expect(frameProgress(0, { first: 0, count: 1 }, 30, { play: 0, hold: 0 })).toBe(0)
   })
 })

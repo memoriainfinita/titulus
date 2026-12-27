@@ -37,20 +37,29 @@ export function normalizeRange(inPoint: number | null, outPoint: number | null):
   return start < end ? { start, end } : null
 }
 
+// Length of the piece: what the timeline covers (0-1) plus the still tail after
+// it (the final pause of the scroll).
+export interface PieceTiming { play: number; hold: number }
+
+export const totalSeconds = (t: PieceTiming): number => t.play + t.hold
+
 // Frames to render: a window over the full export's frame grid, so a range
 // yields exactly the frames the full export has between the in and out points.
-export interface FrameWindow { first: number; count: number; total: number }
+export interface FrameWindow { first: number; count: number }
 
-export function frameWindow(duration: number, fps: number, range: ExportRange | null): FrameWindow {
-  const total = Math.max(1, Math.ceil(duration * fps))
-  if (!range) return { first: 0, count: total, total }
+export function frameWindow(timing: PieceTiming, fps: number, range: ExportRange | null): FrameWindow {
+  const total = Math.max(1, Math.ceil(totalSeconds(timing) * fps - 1e-9))
+  if (!range) return { first: 0, count: total }
   const last = total - 1
-  const first = Math.min(last, Math.max(0, Math.ceil(range.start * last - 1e-9)))
-  const end = Math.min(last, Math.max(first, Math.floor(range.end * last + 1e-9)))
-  return { first, count: end - first + 1, total }
+  const first = Math.min(last, Math.max(0, Math.ceil(range.start * timing.play * fps - 1e-9)))
+  // Up to the end of the timeline means up to the end of the piece, tail included.
+  const end = range.end >= 1 ? last : Math.min(last, Math.max(first, Math.floor(range.end * timing.play * fps + 1e-9)))
+  return { first, count: end - first + 1 }
 }
 
-// Timeline progress (0-1) of the i-th rendered frame.
-export function frameProgress(i: number, w: FrameWindow): number {
-  return (w.first + i) / (w.total - 1 || 1)
+// Timeline progress (0-1) of the i-th rendered frame: its time in the piece,
+// not its share of the frames, so the video runs at the speed that was set.
+export function frameProgress(i: number, w: FrameWindow, fps: number, timing: PieceTiming): number {
+  if (timing.play <= 0) return 0
+  return Math.min(1, (w.first + i) / fps / timing.play)
 }

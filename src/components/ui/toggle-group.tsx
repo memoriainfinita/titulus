@@ -5,6 +5,7 @@ import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group"
 import { type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
+import { useFieldName } from "@/components/ui/field"
 import { toggleVariants } from "@/components/ui/toggle"
 
 const ToggleGroupContext = React.createContext<
@@ -22,6 +23,7 @@ function ToggleGroup({
   ...props
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Root> &
   VariantProps<typeof toggleVariants>) {
+  const labelledby = useFieldName(props)
   return (
     <ToggleGroupPrimitive.Root
       data-slot="toggle-group"
@@ -32,6 +34,7 @@ function ToggleGroup({
         className
       )}
       {...props}
+      aria-labelledby={labelledby}
     >
       <ToggleGroupContext.Provider value={{ variant, size }}>
         {children}

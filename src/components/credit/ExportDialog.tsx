@@ -30,7 +30,11 @@ import { useShallow } from "zustand/react/shallow"
 import { useVideoExport, ExportProgress } from "@/lib/credit/useVideoExport"
 import { formatElapsed, estimateRemainingSeconds } from "@/lib/credit/exportTiming"
 import { canExportWithWebCodecs } from "@/lib/credit/webcodecsExport"
-import { ExportRange, frameWindow } from "@/lib/credit/exportSettings"
+import { ExportRange, frameWindow, PieceTiming, totalSeconds } from "@/lib/credit/exportSettings"
+import { FFMPEG_QUALITY } from "@/lib/credit/ffmpegArgs"
+import { hasContent } from "@/lib/credit/content"
+import { safeFileName } from "@/lib/credit/fileName"
+import { useMessages } from "@/lib/i18n"
 import { toast } from "sonner"
 
 // File System Access API — not yet in the TS DOM lib in all setups.
@@ -57,8 +61,8 @@ interface ExportDialogProps {
   stageRef: React.RefObject<HTMLDivElement | null>
   // Function to set manual progress on the export-stage credits component
   setManualProgress: (p: number | null) => void
-  // Measured duration in seconds
-  duration: number
+  // Measured length of the piece
+  timing: PieceTiming
   // In/out range marked on the timeline; null = none marked
   range: ExportRange | null
 }
@@ -107,6 +111,7 @@ function OptionButton({
 
 function PhaseIcon({ phase }: { phase: ExportProgress["phase"] }) {
   switch (phase) {
+    case "fonts":
     case "loading-ffmpeg":
     case "capturing":
     case "encoding":
@@ -127,11 +132,12 @@ export function ExportDialog({
   onOpenChange,
   stageRef,
   setManualProgress,
-  duration,
+  timing,
   range,
 }: ExportDialogProps) {
-  const { items, config, projectName } = useCreditStore(
-    useShallow((s) => ({ items: s.items, config: s.config, projectName: s.projectName })),
+  const m = useMessages()
+  const { items, config, fonts, projectName } = useCreditStore(
+    useShallow((s) => ({ items: s.items, config: s.config, fonts: s.fonts, projectName: s.projectName })),
   )
   const { isExporting, progress, exportVideo, cancelExport, reset } = useVideoExport()
   const [fps, setFps] = React.useState(30)
@@ -184,8 +190,8 @@ export function ExportDialog({
   }, [progress.phase])
 
   const effectiveRange = range && onlyRange ? range : null
-  const totalFrames = frameWindow(duration, fps, effectiveRange).count
-  const exportDuration = effectiveRange ? totalFrames / fps : duration
+  const totalFrames = frameWindow(timing, fps, effectiveRange).count
+  const exportDuration = effectiveRange ? totalFrames / fps : totalSeconds(timing)
   const evenDim = (n: number) => Math.round(n / 2) * 2
   const outWidth = evenDim(config.stageWidth * scale)
   const outHeight = evenDim(config.stageHeight * scale)
@@ -213,13 +219,13 @@ export function ExportDialog({
       ? "webcodecs"
       : "ffmpeg"
 
-  // Real encoder settings behind each quality level (see useVideoExport / WEBCODECS_QUALITY).
-  const qualityHint: Record<"fast" | "balanced" | "high", string> =
-    format === "webm"
-      ? { fast: "No aplica (1 Mbps fijo)", balanced: "No aplica (1 Mbps fijo)", high: "No aplica (1 Mbps fijo)" }
-      : effectiveEngine === "ffmpeg"
-      ? { fast: "CRF 28 · ultrafast", balanced: "CRF 23 · veryfast", high: "CRF 18 · medium" }
-      : { fast: "Bitrate medium", balanced: "Bitrate high", high: "Bitrate very-high" }
+  // Real encoder settings behind each quality level (see ffmpegArgs / WEBCODECS_QUALITY).
+  const qualityHint = (level: "fast" | "balanced" | "high") => {
+    if (effectiveEngine !== "ffmpeg") return { fast: "Bitrate medium", balanced: "Bitrate high", high: "Bitrate very-high" }[level]
+    const { crf, speed } = FFMPEG_QUALITY[format][level]
+    return `CRF ${crf} · ${speed}`
+  }
+  const nothingToExport = !hasContent(items, config.mode)
 
   // Per-phase ETA: capturing is linear in frames; encoding maps to the 0.6-0.95
   // slice of the overall bar reported by ffmpeg. Reading the ref and the clock
@@ -234,14 +240,13 @@ export function ExportDialog({
     etaSeconds = estimateRemainingSeconds(phaseElapsedMs, (progress.overallProgress - 0.6) / 0.35)
   }
 
-  const handleExport = async () => {
+  const handleExport = async (allowMissingFonts = false) => {
     if (!stageRef.current) {
-      toast.error("No se encontró el escenario de exportación")
+      toast.error(m.errStage)
       return
     }
 
-    const safeName = projectName.replace(/[^a-z0-9]/gi, "-").toLowerCase() || "creditos"
-    const fileName = `${safeName}.${format}`
+    const fileName = `${safeFileName(projectName)}.${format}`
 
     // Choose the save destination up-front, while we still have the user gesture.
     // (showSaveFilePicker must be called from a user activation, not after the
@@ -255,7 +260,7 @@ export function ExportDialog({
           suggestedName: fileName,
           types: [
             {
-              description: format === "mp4" ? "Video MP4" : "Video WebM",
+              description: m.videoFile(format === "mp4" ? "MP4" : "WebM"),
               accept: { [format === "mp4" ? "video/mp4" : "video/webm"]: [`.${format}`] },
             },
           ],
@@ -275,9 +280,7 @@ export function ExportDialog({
     try {
       const blob = await exportVideo(
         stageRef.current,
-        items,
-        config,
-        config.mode,
+        { items, config, fonts },
         {
           engine: effectiveEngine,
           fps,
@@ -286,8 +289,9 @@ export function ExportDialog({
           pixelRatio: scale,
           format,
           quality,
-          duration,
+          timing,
           range: effectiveRange,
+          allowMissingFonts,
         },
         setManualProgress,
       )
@@ -300,20 +304,20 @@ export function ExportDialog({
             await writable.write(blob)
             await writable.close()
             setSavedToFile(true)
-            toast.success(`Guardado: ${handle.name} (${formatBytes(blob.size)})`)
+            toast.success(m.savedAs(handle.name, formatBytes(blob.size)))
           } catch (err) {
             console.error("[export-dialog] Save to file failed, falling back to download:", err)
             triggerDownload(blob, fileName)
-            toast.success(`Video exportado (${formatBytes(blob.size)})`)
+            toast.success(m.videoExportedSize(formatBytes(blob.size)))
           }
         } else {
           triggerDownload(blob, fileName)
-          toast.success(`Video exportado (${formatBytes(blob.size)})`)
+          toast.success(m.videoExportedSize(formatBytes(blob.size)))
         }
       }
     } catch (err) {
       console.error("[export-dialog] Export error:", err)
-      toast.error("Error en la exportación: " + (err instanceof Error ? err.message : String(err)))
+      toast.error(err instanceof Error ? err.message : m.errUnknown)
     } finally {
       if (startTimeRef.current != null) {
         setElapsedMs(performance.now() - startTimeRef.current)
@@ -323,14 +327,19 @@ export function ExportDialog({
 
   const handleCancel = () => {
     cancelExport()
-    toast.info("Exportación cancelada")
+    toast.info(m.exportCancelled)
+  }
+
+  // Closing gives up on the export: it would go on unseen and drop a file later.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && isExporting) handleCancel()
+    onOpenChange(next)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-lg"
-        aria-describedby={undefined}
+        className="max-w-lg max-h-[95vh] overflow-y-auto"
         onPointerDownOutside={(e) => {
           // Prevent closing while exporting
           if (isExporting) e.preventDefault()
@@ -345,10 +354,10 @@ export function ExportDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Film className="h-5 w-5" />
-            Exportar video
+            {m.exportVideo}
           </DialogTitle>
           <DialogDescription>
-            Genera un archivo de vídeo con tus créditos.
+            {m.exportText}
           </DialogDescription>
         </DialogHeader>
 
@@ -357,20 +366,20 @@ export function ExportDialog({
           <div className="grid grid-cols-3 gap-2 text-sm">
             <div className="bg-muted/40 rounded-md p-2.5">
               <div className="text-xs text-muted-foreground mb-0.5 flex items-center gap-1">
-                <Clock className="h-3 w-3" /> Duración
+                <Clock className="h-3 w-3" /> {m.duration}
               </div>
               <div className="font-medium">{formatDuration(exportDuration)}</div>
             </div>
             <div className="bg-muted/40 rounded-md p-2.5">
               <div className="text-xs text-muted-foreground mb-0.5 flex items-center gap-1">
-                <Settings2 className="h-3 w-3" /> Resolución
+                <Settings2 className="h-3 w-3" /> {m.resolution}
               </div>
               <div className="font-medium">
                 {outWidth}×{outHeight}
               </div>
             </div>
             <div className="bg-muted/40 rounded-md p-2.5">
-              <div className="text-xs text-muted-foreground mb-0.5">Frames totales</div>
+              <div className="text-xs text-muted-foreground mb-0.5">{m.totalFrames}</div>
               <div className="font-medium">{totalFrames.toLocaleString()}</div>
             </div>
           </div>
@@ -381,14 +390,15 @@ export function ExportDialog({
               {range && (
                 <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
                   <Label htmlFor="only-range" className="text-sm font-normal cursor-pointer">
-                    Solo el tramo marcado ({formatElapsed(range.start * duration * 1000)} – {formatElapsed(range.end * duration * 1000)})
+                    {m.onlyRange(formatElapsed(range.start * timing.play * 1000), formatElapsed(range.end * timing.play * 1000))}
                   </Label>
                   <Switch id="only-range" checked={onlyRange} onCheckedChange={setOnlyRange} />
                 </div>
               )}
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Motor</Label>
+                <div className="text-xs text-muted-foreground">{m.engine}</div>
                 <RadioGroup
+                  aria-label={m.engine}
                   value={effectiveEngine}
                   onValueChange={(v) => setEngine(v as "webcodecs" | "ffmpeg" | "strip")}
                   className="grid grid-cols-3 gap-2"
@@ -400,63 +410,66 @@ export function ExportDialog({
                     title="WebCodecs"
                     hint={
                       webcodecsSupported === null
-                        ? "Comprobando..."
+                        ? m.checking
                         : !webcodecsSupported
-                        ? "No disponible en este navegador"
+                        ? m.notInBrowser
                         : format !== "mp4"
-                        ? "Solo MP4"
-                        : "Captura el escenario en cada frame · H.264 (hardware si hay) · MP4"
+                        ? m.onlyMp4
+                        : m.engineWebcodecs
                     }
                   />
-                  <OptionButton value="ffmpeg" id="eng-ffmpeg" title="FFmpeg" hint="Captura un PNG por frame · codifica por software (descarga ~30 MB) · MP4 o WebM" />
+                  <OptionButton value="ffmpeg" id="eng-ffmpeg" title="FFmpeg" hint={m.engineFfmpeg} />
                   <OptionButton
                     value="strip"
                     id="eng-strip"
                     disabled={!stripAvailable}
-                    title="Captura única"
+                    title={m.engineStripName}
                     hint={
                       webcodecsSupported === null
-                        ? "Comprobando..."
+                        ? m.checking
                         : config.mode !== "scroll"
-                        ? "Solo modo scroll"
+                        ? m.onlyScroll
                         : format !== "mp4"
-                        ? "Solo MP4"
+                        ? m.onlyMp4
                         : !webcodecsSupported
-                        ? "No disponible en este navegador"
-                        : "Captura el scroll una vez y lo desplaza · H.264 (hardware si hay) · solo scroll y MP4"
+                        ? m.notInBrowser
+                        : m.engineStrip
                     }
                   />
                 </RadioGroup>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Formato</Label>
+                <div className="text-xs text-muted-foreground">{m.format}</div>
                 <RadioGroup
+                  aria-label={m.format}
                   value={format}
                   onValueChange={(v) => setFormat(v as "mp4" | "webm")}
                   className="grid grid-cols-2 gap-2"
                 >
-                  <OptionButton value="mp4" id="fmt-mp4" title="MP4 (H.264)" hint="H.264 yuv420p · reproduce en cualquier sitio" />
-                  <OptionButton value="webm" id="fmt-webm" title="WebM (VP9)" hint="VP9 a 1 Mbps fijos · solo motor FFmpeg" />
+                  <OptionButton value="mp4" id="fmt-mp4" title="MP4 (H.264)" hint={m.formatMp4} />
+                  <OptionButton value="webm" id="fmt-webm" title="WebM (VP8)" hint={m.formatWebm} />
                 </RadioGroup>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">FPS (frames por segundo)</Label>
+                <div className="text-xs text-muted-foreground">{m.fps}</div>
                 <RadioGroup
+                  aria-label={m.fps}
                   value={String(fps)}
                   onValueChange={(v) => setFps(Number(v))}
                   className="grid grid-cols-3 gap-2"
                 >
                   {[24, 30, 60].map((f) => (
-                    <OptionButton key={f} value={String(f)} id={`fps-${f}`} title={`${f} fps`} hint={`${frameWindow(duration, f, effectiveRange).count.toLocaleString()} frames`} />
+                    <OptionButton key={f} value={String(f)} id={`fps-${f}`} title={`${f} fps`} hint={m.frames(frameWindow(timing, f, effectiveRange).count.toLocaleString())} />
                   ))}
                 </RadioGroup>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Resolución</Label>
+                <div className="text-xs text-muted-foreground">{m.resolution}</div>
                 <RadioGroup
+                  aria-label={m.resolution}
                   value={String(scale)}
                   onValueChange={(v) => setScale(Number(v))}
                   className="grid grid-cols-4 gap-2"
@@ -473,21 +486,22 @@ export function ExportDialog({
                 </RadioGroup>
                 {scale > 1 && (
                   <p className="text-[11px] text-muted-foreground">
-                    Más resolución = exportación más lenta (≈ ×{(scale * scale).toFixed(scale === 1.5 ? 2 : 0)} de píxeles).
+                    {m.scaleSlower((scale * scale).toFixed(scale === 1.5 ? 2 : 0))}
                   </p>
                 )}
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Calidad</Label>
+                <div className="text-xs text-muted-foreground">{m.quality}</div>
                 <RadioGroup
+                  aria-label={m.quality}
                   value={quality}
                   onValueChange={(v) => setQuality(v as "fast" | "balanced" | "high")}
                   className="grid grid-cols-3 gap-2"
                 >
-                  <OptionButton value="fast" id="q-fast" title="Rápida" hint={qualityHint.fast} />
-                  <OptionButton value="balanced" id="q-balanced" title="Balanceada" hint={qualityHint.balanced} />
-                  <OptionButton value="high" id="q-high" title="Alta" hint={qualityHint.high} />
+                  <OptionButton value="fast" id="q-fast" title={m.qualityFast} hint={qualityHint("fast")} />
+                  <OptionButton value="balanced" id="q-balanced" title={m.qualityBalanced} hint={qualityHint("balanced")} />
+                  <OptionButton value="high" id="q-high" title={m.qualityHigh} hint={qualityHint("high")} />
                 </RadioGroup>
               </div>
 
@@ -495,23 +509,24 @@ export function ExportDialog({
                 <div className="flex gap-2">
                   <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-xs text-amber-800 dark:text-amber-200 space-y-1">
-                    <p className="font-medium">Información sobre la exportación</p>
+                    <p className="font-medium">{m.exportInfo}</p>
                     <ul className="list-disc list-inside space-y-0.5 ml-1">
                       {effectiveEngine === "ffmpeg" && (
-                        <li>La primera exportación descarga el motor ffmpeg (~30 MB).</li>
+                        <li>{m.exportInfoFfmpeg}</li>
                       )}
                       {effectiveEngine !== "strip" && (
-                        <li>Se captura frame a frame, así que tardará proporcionalmente a la duración.</li>
+                        <li>{m.exportInfoFrames}</li>
                       )}
-                      <li>El navegador debe permanecer abierto y en primer plano durante el proceso.</li>
+                      <li>{m.exportInfoOpen}</li>
                     </ul>
                   </div>
                 </div>
               </div>
 
-              <Button onClick={handleExport} className="w-full" size="lg" disabled={webcodecsSupported === null}>
+              {nothingToExport && <p role="status" className="text-sm text-destructive">{m.nothingToExport}</p>}
+              <Button onClick={() => handleExport()} className="w-full" size="lg" disabled={webcodecsSupported === null || nothingToExport}>
                 <Download className="h-4 w-4 mr-2" />
-                Iniciar exportación
+                {m.startExport}
               </Button>
             </>
           )}
@@ -522,7 +537,7 @@ export function ExportDialog({
               <div className="flex items-center gap-3">
                 <PhaseIcon phase={progress.phase} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{progress.message}</p>
+                  {progress.phase !== "error" && <p role="status" className="text-sm font-medium truncate">{progress.message}</p>}
                 </div>
                 {progress.phase === "done" && resultBlob && (
                   <Badge variant="secondary" className="shrink-0">
@@ -549,13 +564,13 @@ export function ExportDialog({
                 <span className="font-mono">
                   {formatElapsed(elapsedMs)}
                   {etaSeconds != null && (
-                    <> · restante ~{formatElapsed(etaSeconds * 1000)}</>
+                    <> · {m.remaining(formatElapsed(etaSeconds * 1000))}</>
                   )}
                 </span>
               </div>
 
               {progress.phase === "error" && (
-                <div className="rounded-md bg-destructive/10 border border-destructive/30 p-3">
+                <div role="alert" className="rounded-md bg-destructive/10 border border-destructive/30 p-3">
                   <p className="text-sm text-destructive">{progress.message}</p>
                 </div>
               )}
@@ -563,10 +578,10 @@ export function ExportDialog({
               {progress.phase === "done" && (
                 <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 dark:bg-emerald-950/30 dark:border-emerald-900">
                   <p className="text-sm text-emerald-800 dark:text-emerald-200">
-                    Video exportado en {formatElapsed(elapsedMs)}.{" "}
+                    {m.exportDoneIn(formatElapsed(elapsedMs))}{" "}
                     {savedToFile
-                      ? "Guardado en la ubicación que elegiste."
-                      : "Se ha descargado automáticamente."}
+                      ? m.savedWhereChosen
+                      : m.downloadedAuto}
                   </p>
                 </div>
               )}
@@ -574,7 +589,7 @@ export function ExportDialog({
               <div className="flex gap-2">
                 {isExporting && (
                   <Button variant="destructive" onClick={handleCancel} className="flex-1">
-                    Cancelar
+                    {m.cancel}
                   </Button>
                 )}
                 {(progress.phase === "done" || progress.phase === "error") && (
@@ -586,19 +601,21 @@ export function ExportDialog({
                     }}
                     className="flex-1"
                   >
-                    Exportar de nuevo
+                    {m.exportAgain}
+                  </Button>
+                )}
+                {progress.phase === "error" && progress.missingFonts && (
+                  <Button className="flex-1" onClick={() => handleExport(true)}>
+                    {m.exportAnyway}
                   </Button>
                 )}
                 {progress.phase === "done" && resultBlob && (
                   <Button
-                    onClick={() => {
-                      const safeName = projectName.replace(/[^a-z0-9]/gi, "-").toLowerCase() || "creditos"
-                      triggerDownload(resultBlob, `${safeName}.${format}`)
-                    }}
+                    onClick={() => triggerDownload(resultBlob, `${safeFileName(projectName)}.${format}`)}
                     className="flex-1"
                   >
                     <Download className="h-4 w-4 mr-2" />
-                    Descargar de nuevo
+                    {m.downloadAgain}
                   </Button>
                 )}
               </div>

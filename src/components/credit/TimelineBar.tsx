@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import type { ExportRange } from "@/lib/credit/exportSettings"
+import { useMessages } from "@/lib/i18n"
 
 interface TimelineBarProps {
   progressRef: React.MutableRefObject<number>
@@ -19,6 +20,7 @@ interface TimelineBarProps {
 // its own RAF (no parent re-render). When a seek is active (scrubbing OR frozen
 // after release) it shows the controlled seek value — so the thumb never jumps back.
 export function TimelineBar({ progressRef, seekValue, onSeekStart, onSeek, ticks, range }: TimelineBarProps) {
+  const m = useMessages()
   const seekActive = seekValue !== null
   const [display, setDisplay] = React.useState(0)
   React.useEffect(() => {
@@ -59,9 +61,14 @@ export function TimelineBar({ progressRef, seekValue, onSeekStart, onSeek, ticks
         step={0.001}
         value={value}
         onPointerDown={onSeekStart}
-        onChange={(e) => onSeek(parseFloat(e.target.value))}
+        onChange={(e) => {
+          // With the keyboard there is no pointer down: the first key starts the seek.
+          if (!seekActive) onSeekStart()
+          onSeek(parseFloat(e.target.value))
+        }}
         className="relative w-full accent-primary cursor-pointer bg-transparent"
-        aria-label="Línea de tiempo"
+        aria-label={m.timeline}
+        aria-valuetext={`${Math.round(value * 100)}%`}
       />
     </div>
   )

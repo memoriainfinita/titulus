@@ -76,7 +76,13 @@ export function isLineStaggered(item: CreditItem, config: CreditConfig): boolean
   )
 }
 
-// Total time an item stays on screen before advancing to the next one, in seconds.
+// Whole turn of an item, in seconds: the time on screen plus the exit, which has
+// the length of the entrance. The next item does not start until it has left.
+export function getAppearSlotDuration(item: CreditItem, config: CreditConfig): number {
+  return getAppearItemDuration(item, config) + resolveAnimationDuration(item, config)
+}
+
+// Time an item stays on screen before it starts to leave, in seconds.
 // Animation type and duration can be overridden per item.
 // Typewriter derives its "animation" time from the text length and the
 // (per-item-resolvable) typewriter speed instead.
@@ -95,12 +101,11 @@ export function getAppearItemDuration(item: CreditItem, config: CreditConfig): n
   return stagger + resolveAnimationDuration(item, config) + pause
 }
 
-// Number of typed characters at a given time into a typewriter item.
-// Typing time has a 2s floor (matches getAppearItemDuration).
+// Number of typed characters at a given time into a typewriter item, one every
+// `speedMs`, like the live preview.
 export function typedCharsAt(timeIntoItem: number, textLength: number, speedMs: number): number {
-  if (textLength <= 0) return 0
-  const typingDuration = Math.max(2, textLength * (speedMs / 1000))
-  return Math.min(textLength, Math.floor((timeIntoItem / typingDuration) * textLength))
+  if (textLength <= 0 || speedMs <= 0) return Math.max(0, textLength)
+  return Math.min(textLength, Math.max(0, Math.floor((timeIntoItem * 1000) / speedMs + 1e-6)))
 }
 
 // Eased progress for entrance animations: cubic-bezier(0.4, 0, 0.2, 1), the same
@@ -162,5 +167,36 @@ export function manualAppearStyle(
     default:
       // Unknown/legacy persisted types fall back to fade, like getVariants.
       return { opacity: e }
+  }
+}
+
+// The same for the exit: `timeIntoExit` seconds after the item starts to leave.
+// Mirrors the animate -> exit states of getVariants. `plain` items (typewriter,
+// line by line) just fade, as their container does in the live preview.
+export function manualExitStyle(
+  type: AnimationType,
+  timeIntoExit: number,
+  animDuration: number,
+  { slide, blur, zoomTo }: AnimationTunables,
+  plain = false,
+): ManualAppearStyle {
+  const e = easeAppear(animDuration > 0 ? timeIntoExit / animDuration : 1)
+  const opacity = 1 - e
+  if (plain) return { opacity }
+  switch (type) {
+    case "slide-up":
+      return { opacity, transform: `translateY(${-e * slide}px)` }
+    case "slide-down":
+      return { opacity, transform: `translateY(${e * slide}px)` }
+    case "slide-left":
+      return { opacity, transform: `translateX(${-e * slide}px)` }
+    case "slide-right":
+      return { opacity, transform: `translateX(${e * slide}px)` }
+    case "zoom":
+      return { opacity, transform: `scale(${1 + (zoomTo - 1) * e})` }
+    case "blur":
+      return { opacity, filter: `blur(${e * blur}px)` }
+    default:
+      return { opacity }
   }
 }

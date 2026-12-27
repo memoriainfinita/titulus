@@ -20,6 +20,10 @@ export type AnimationType =
   | "blur"
   | "typewriter"
 
+export const ANIMATION_TYPES: readonly AnimationType[] = [
+  "fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "blur", "typewriter",
+]
+
 export type DividerStyle = "solid" | "dashed" | "dotted"
 
 // Rich text model: an item's text as lines of styled runs.
@@ -246,38 +250,42 @@ export const DEFAULT_CONFIG: CreditConfig = {
   respectSafeMargins: false,
 }
 
-export const CREDIT_TYPE_LABELS: Record<CreditItemType, string> = {
-  text: "Texto",
-  spacer: "Espacio",
-  divider: "Separador",
-  image: "Logo / Imagen",
-  overlay: "Imagen fija",
-}
-
-export const CREDIT_TYPE_ICONS: Record<CreditItemType, string> = {
-  text: "Type",
-  spacer: "Space",
-  divider: "Minus",
-  image: "Image",
-  overlay: "Layers",
-}
-
 // Default sample credits so the app looks good on first load
-export const DEFAULT_ITEMS: CreditItem[] = [
-  { id: "demo-1", type: "text", text: "Mi Película Increíble", rich: [[{ text: "Mi Película Increíble", style: { fontSize: 72, bold: true } }]] },
-  { id: "demo-2", type: "text", text: "Una historia de aventuras", rich: [[{ text: "Una historia de aventuras", style: { fontSize: 42, italic: true } }]] },
-  { id: "demo-3", type: "spacer", text: "" },
-  { id: "demo-4", type: "text", text: "Juan Pérez\nDirector", rich: [[{ text: "Juan Pérez" }], [{ text: "Director", style: { fontSize: 24, italic: true, color: "#c9c9c9" } }]] },
-  { id: "demo-5", type: "spacer", text: "" },
-  { id: "demo-6", type: "text", text: "María González\nProductora Ejecutiva", rich: [[{ text: "María González" }], [{ text: "Productora Ejecutiva", style: { fontSize: 24, italic: true, color: "#c9c9c9" } }]] },
-  { id: "demo-7", type: "spacer", text: "" },
-  { id: "demo-8", type: "divider", text: "" },
-  { id: "demo-9", type: "spacer", text: "" },
-  { id: "demo-10", type: "text", text: "Reparto", rich: [[{ text: "Reparto", style: { fontSize: 56, bold: true } }]] },
-  { id: "demo-11", type: "spacer", text: "" },
-  { id: "demo-12", type: "text", text: "Carlos Ruiz como Alejandro", rich: [[{ text: "Carlos Ruiz", style: { bold: true } }, { text: " como " }, { text: "Alejandro", style: { italic: true } }]] },
-  { id: "demo-13", type: "text", text: "Ana Torres como Isabella", rich: [[{ text: "Ana Torres", style: { bold: true } }, { text: " como " }, { text: "Isabella", style: { italic: true } }]] },
-  { id: "demo-14", type: "spacer", text: "" },
-  { id: "demo-15", type: "text", text: "GRACIAS", rich: [[{ text: "GRACIAS", style: { fontSize: 72, bold: true } }]] },
-  { id: "demo-16", type: "text", text: "Por ver esta película", rich: [[{ text: "Por ver esta película", style: { fontSize: 20 } }]] },
-]
+const SAMPLE = {
+  es: {
+    title: "Mi Película Increíble", subtitle: "Una historia de aventuras", cast: "Reparto", as: " como ",
+    director: "Director", producer: "Productora Ejecutiva", thanks: "GRACIAS", watching: "Por ver esta película",
+  },
+  en: {
+    title: "My Amazing Film", subtitle: "A story of adventure", cast: "Cast", as: " as ",
+    director: "Director", producer: "Executive Producer", thanks: "THANK YOU", watching: "For watching this film",
+  },
+}
+
+export function defaultItems(lang: keyof typeof SAMPLE): CreditItem[] {
+  const s = SAMPLE[lang]
+  const role: RichStyle = { fontSize: 24, italic: true, color: "#c9c9c9" }
+  const rows: (Rich | "spacer" | "divider")[] = [
+    [[{ text: s.title, style: { fontSize: 72, bold: true } }]],
+    [[{ text: s.subtitle, style: { fontSize: 42, italic: true } }]],
+    "spacer",
+    [[{ text: "Juan Pérez" }], [{ text: s.director, style: role }]],
+    "spacer",
+    [[{ text: "María González" }], [{ text: s.producer, style: role }]],
+    "spacer",
+    "divider",
+    "spacer",
+    [[{ text: s.cast, style: { fontSize: 56, bold: true } }]],
+    "spacer",
+    [[{ text: "Carlos Ruiz", style: { bold: true } }, { text: s.as }, { text: "Alejandro", style: { italic: true } }]],
+    [[{ text: "Ana Torres", style: { bold: true } }, { text: s.as }, { text: "Isabella", style: { italic: true } }]],
+    "spacer",
+    [[{ text: s.thanks, style: { fontSize: 72, bold: true } }]],
+    [[{ text: s.watching, style: { fontSize: 20 } }]],
+  ]
+  return rows.map((row, i) => {
+    const id = `demo-${i + 1}`
+    if (typeof row === "string") return { id, type: row, text: "" }
+    return { id, type: "text", text: row.map((line) => line.map((r) => r.text).join("")).join("\n"), rich: row }
+  })
+}

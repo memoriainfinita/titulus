@@ -1,84 +1,78 @@
-import { FontUsage, ParsedFontFace, parseFontFaces, selectFontFaces } from "@/lib/credit/fontSubset"
+import { FontUsage, normalizeFamily, ParsedFontFace, parseFontFaces, selectFontFaces, splitFamilies } from "@/lib/credit/fontSubset"
+import { buildFontFaceRule, buildGoogleFontUrl } from "@/lib/credit/fonts"
+import type { FontItem } from "@/lib/credit/types"
 
-// Per-export font embedding shared by both engines. prepare() once, then
-// cssFor(stage) per frame: the @font-face subset that frame renders, or null
-// when there is nothing to embed (html-to-image then collects fonts itself).
-export function createFrameFontEmbedder() {
-  let faces: ParsedFontFace[] | null = null
-  const subset = memoFontSubset()
-  return {
-    async prepare(): Promise<void> {
-      const css = (await buildEmbeddedFontsCSS()) + customFontFacesCSS()
-      faces = css.trim() ? parseFontFaces(css) : null
-    },
-    cssFor(root: HTMLElement): string | null {
-      return faces ? subset(faces, root) : null
-    },
-  }
+// The fonts of one export, for every engine: `cssFor(stage)` gives, per frame,
+// the @font-face rules that frame renders.
+export interface FrameFonts {
+  cssFor: (root: HTMLElement) => string
+  // Names of the fonts the project uses that could not be embedded.
+  missing: string[]
 }
 
-// Pre-fetch and embed Google Fonts as data URLs so they work in the captured image
-// without CORS issues. Returns a CSS string with @font-face rules ready to embed.
-async function buildEmbeddedFontsCSS(): Promise<string> {
-  try {
-    // Find all Google Fonts <link> tags in the document
-    const fontLinks = Array.from(
-      document.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]'),
-    ) as HTMLLinkElement[]
-
-    if (fontLinks.length === 0) return ""
-
-    let css = ""
-    for (const link of fontLinks) {
+// Fetch the Google fonts in use and embed them as data URLs: a page font does
+// not reach the captured image. `families` are the CSS values the project uses.
+export async function prepareFrameFonts(fonts: FontItem[], families: Set<string>): Promise<FrameFonts> {
+  const firstName = (family: string) => normalizeFamily(splitFamilies(family)[0] ?? "")
+  const names = new Set([...families].map(firstName))
+  const used = fonts.filter((f) => f.source !== "system" && names.has(firstName(f.family)))
+  const google = [...new Map(used.filter((f) => f.source === "google").map((f) => [f.name, f])).values()]
+  const missing: string[] = []
+  const sheets = await Promise.all(
+    google.map(async (font) => {
       try {
-        const response = await fetch(link.href)
-        const text = await response.text()
-        // The CSS contains @font-face rules with relative URL references to fonts.gstatic.com
-        // We need to download each .woff2 file and convert to data URL
-        const fontUrlRegex = /url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g
-        let match
-        let processedCss = text
-        const replacements: Array<{ url: string; dataUrl: string }> = []
-
-        while ((match = fontUrlRegex.exec(text)) !== null) {
-          const fontUrl = match[1]
-          try {
-            const fontResp = await fetch(fontUrl)
-            const fontBlob = await fontResp.blob()
-            const reader = new FileReader()
-            const dataUrl = await new Promise<string>((resolve, reject) => {
-              reader.onload = () => resolve(reader.result as string)
-              reader.onerror = reject
-              reader.readAsDataURL(fontBlob)
-            })
-            replacements.push({ url: fontUrl, dataUrl })
-          } catch {
-            // Skip this font, will fall back
-          }
-        }
-
-        for (const { url, dataUrl } of replacements) {
-          processedCss = processedCss.replace(`url(${url})`, `url(${dataUrl})`)
-        }
-        css += "\n" + processedCss
-      } catch {
-        // Skip this stylesheet
+        return await embedStylesheet(buildGoogleFontUrl(font.name, font.weights))
+      } catch (err) {
+        console.warn(`[titulus] font not embedded: ${font.name}`, err)
+        missing.push(font.name)
+        return ""
       }
-    }
-    return css
-  } catch (err) {
-    console.warn("Failed to build embedded fonts CSS", err)
-    return ""
-  }
+    }),
+  )
+  const faces = [
+    ...parseFontFaces(sheets.join("\n")),
+    ...used.filter((f) => f.source === "custom" && f.url).map(uploadedFace),
+  ]
+  const subset = memoFontSubset()
+  return { missing, cssFor: (root) => subset(faces, root) }
 }
 
-// Uploaded fonts: FontLoader injects their @font-face (data URL) as
-// <style id="font-face-..."> (see fontFaceStyleId). With skipFonts they would be
-// dropped from the capture, so they join the embeddable pool.
-function customFontFacesCSS(): string {
-  return Array.from(document.querySelectorAll<HTMLStyleElement>('style[id^="font-face-"]'))
-    .map((el) => "\n" + (el.textContent ?? ""))
-    .join("")
+async function fetchOk(url: string): Promise<Response> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${response.status} ${url}`)
+  return response
+}
+
+// A Google Fonts stylesheet with its files inside. Throws if any is missing.
+async function embedStylesheet(url: string): Promise<string> {
+  const css = await (await fetchOk(url)).text()
+  const files = [...new Set([...css.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)].map((m) => m[1]))]
+  if (files.length === 0) throw new Error(`no font files in ${url}`)
+  const embedded = new Map(
+    await Promise.all(files.map(async (file) => [file, await toDataUrl(await (await fetchOk(file)).blob())] as const)),
+  )
+  return css.replace(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g, (_, file: string) => `url(${embedded.get(file)})`)
+}
+
+function toDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+// An uploaded font is a single file, for every weight and style.
+function uploadedFace(font: FontItem): ParsedFontFace {
+  return {
+    css: buildFontFaceRule(font.family, font.url as string),
+    family: normalizeFamily(font.family),
+    style: "normal",
+    weightMin: 400,
+    weightMax: 400,
+    ranges: null,
+  }
 }
 
 // Fonts and characters rendered in the stage right now. Read per frame because
@@ -90,13 +84,13 @@ function collectFontUsage(root: HTMLElement): { usages: FontUsage[]; codepoints:
   for (let node: Node | null = root; node; node = walker.nextNode()) {
     if (node.nodeType === Node.ELEMENT_NODE) {
       const cs = getComputedStyle(node as Element)
-      for (const family of cs.fontFamily.split(",")) faces.add(`${family}|${cs.fontWeight}|${cs.fontStyle}`)
+      for (const family of splitFamilies(cs.fontFamily)) faces.add(JSON.stringify([family, cs.fontWeight, cs.fontStyle]))
     } else {
       for (const ch of node.textContent ?? "") codepoints.add(ch.codePointAt(0)!)
     }
   }
   const usages = [...faces].map((key) => {
-    const [family, weight, style] = key.split("|")
+    const [family, weight, style] = JSON.parse(key) as string[]
     return { family, weight: Number(weight), style }
   })
   return { usages, codepoints }

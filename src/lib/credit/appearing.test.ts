@@ -11,6 +11,8 @@ import {
   typedCharsAt,
   easeAppear,
   manualAppearStyle,
+  manualExitStyle,
+  getAppearSlotDuration,
   AnimationTunables,
 } from "./appearing"
 import { DEFAULT_CONFIG, CreditItem, CreditConfig } from "./types"
@@ -241,15 +243,41 @@ describe("typedCharsAt", () => {
     expect(typedCharsAt(5, 0, 50)).toBe(0)
   })
 
-  it("progresa linealmente sobre la duración de tecleo", () => {
-    // 100 chars * 100ms = 10s de tecleo; a la mitad -> 50 chars
+  it("teclea un carácter cada speedMs, como la vista previa", () => {
     expect(typedCharsAt(5, 100, 100)).toBe(50)
     expect(typedCharsAt(10, 100, 100)).toBe(100)
+    // Un texto corto acaba pronto y espera: no se estira hasta los 2 s mínimos.
+    expect(typedCharsAt(0.1, 4, 50)).toBe(2)
+    expect(typedCharsAt(1, 4, 50)).toBe(4)
+  })
+})
+
+describe("salida del item", () => {
+  const tunables: AnimationTunables = { slide: 80, blur: 20, zoomFrom: 0.6, zoomTo: 1.4 }
+
+  it("el turno de un item añade la salida al tiempo en pantalla", () => {
+    const config = makeConfig({ animationType: "fade", animationDuration: 1.5, pauseDuration: 2 })
+    expect(getAppearItemDuration(makeItem(), config)).toBe(3.5)
+    expect(getAppearSlotDuration(makeItem(), config)).toBe(5)
   })
 
-  it("la duración de tecleo tiene un suelo de 2s", () => {
-    // 4 chars * 50ms = 0.2s -> max(2, 0.2) = 2s; a 1s -> mitad -> 2 chars
-    expect(typedCharsAt(1, 4, 50)).toBe(2)
+  it("empieza como quedó la entrada y acaba invisible", () => {
+    expect(manualExitStyle("fade", 0, 1, tunables)).toEqual({ opacity: 1 })
+    expect(manualExitStyle("fade", 1, 1, tunables)).toEqual({ opacity: 0 })
+  })
+
+  it("sale por el lado contrario al de entrada", () => {
+    expect(manualExitStyle("slide-up", 1, 1, tunables).transform).toBe("translateY(-80px)")
+    expect(manualExitStyle("slide-down", 1, 1, tunables).transform).toBe("translateY(80px)")
+    expect(manualExitStyle("slide-left", 1, 1, tunables).transform).toBe("translateX(-80px)")
+    expect(manualExitStyle("slide-right", 1, 1, tunables).transform).toBe("translateX(80px)")
+    expect(manualExitStyle("zoom", 1, 1, tunables).transform).toBe("scale(1.4)")
+    expect(manualExitStyle("blur", 1, 1, tunables).filter).toBe("blur(20px)")
+  })
+
+  it("línea a línea y máquina de escribir solo se funden", () => {
+    expect(manualExitStyle("slide-up", 1, 1, tunables, true)).toEqual({ opacity: 0 })
+    expect(manualExitStyle("typewriter", 1, 1, tunables)).toEqual({ opacity: 0 })
   })
 })
 

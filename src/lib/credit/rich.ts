@@ -5,7 +5,26 @@ import { CreditItem, Rich, RichLine } from "./types"
 
 // Plain text -> one unstyled run per line. Used by addItem, the demo and CSV import.
 export function plainToRich(text: string): Rich {
-  return text.split("\n").map((line) => [{ text: line }])
+  return text.split(LINE_BREAK).map((line) => [{ text: line }])
+}
+
+// Text pasted from Windows brings \r\n.
+export const LINE_BREAK = /\r\n?|\n/
+
+// A line break inside a run is a new line of the model: the scenes reveal, type
+// and measure line by line.
+export function splitRunLines(rich: Rich): Rich {
+  if (!rich.some((line) => line.some((run) => LINE_BREAK.test(run.text)))) return rich
+  return rich.flatMap((line) => {
+    const lines: RichLine[] = [[]]
+    for (const run of line) {
+      run.text.split(LINE_BREAK).forEach((text, i) => {
+        if (i > 0) lines.push([])
+        if (text) lines[lines.length - 1].push({ ...run, text })
+      })
+    }
+    return lines
+  })
 }
 
 // Derived plain text: lines joined with \n, runs concatenated.

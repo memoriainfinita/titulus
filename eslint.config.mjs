@@ -7,6 +7,8 @@ const eslintConfig = [
   {
     ignores: [
       "node_modules/**",
+      ".archive/**",
+      ".backups/**",
       ".next/**",
       "out/**",
       "build/**",

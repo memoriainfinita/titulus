@@ -15,8 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TITULUS - Generador de títulos de crédito",
-  description: "Crea títulos de crédito estilo cine con scroll o aparición. Configura fuentes, velocidad, tamaños, colores y animaciones.",
+  // Title and description are in page.tsx: they follow the language of the app.
   keywords: ["créditos", "títulos", "película", "cine", "scroll", "animación", "fuentes"],
   authors: [{ name: "mykl" }],
 };
