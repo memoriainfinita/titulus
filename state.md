@@ -8,6 +8,10 @@ Lo que ya pasó está en `state-history.md`.
 - Origen: app generada por z.ai, descargada como `.tar`. El `.tar` original y el backup del git de z.ai están en `.archive/zai/` (ignorado).
 - Repo publico `memoriainfinita/titulus`. App desplegada en GitHub Pages: https://memoriainfinita.github.io/titulus/ (workflow `.github/workflows/pages.yml`, se despliega en cada push a `main`).
 
+## Status
+- **Retomar por:** nada a medias; lo siguiente se elige del TODO.
+- README, guía e imagen de portada al día con la v0.2.0 (2026-12-28), subidos y desplegados.
+
 ## Stack
 - Next.js 16.5.3 (Turbopack), React 19, TypeScript, Tailwind 4, shadcn/ui, Zustand, html-to-image + dos codificadores de vídeo: Mediabunny (WebCodecs) y FFmpeg-wasm. Estado en cliente (Zustand + IndexedDB); sin backend.
 - Gestor: pnpm 11.1.1 (Node v24.9.0). Diseñado originalmente para Bun (no instalado en esta máquina).
@@ -65,6 +69,9 @@ Lo que ya pasó está en `state-history.md`.
 
 ### Dock tessellae
 - [ ] Probar con un lector de pantalla.
+
+### Capturas de la documentación
+- [ ] `scripts/screenshots.mjs` (imagen del README y las de la guía) se colgó en dos de cinco pasadas el 2026-12-28; en una, las capturas ya estaban hechas y lo que no terminó fue el cierre de Firefox. Causa sin confirmar: la CPU estaba al 100 % por otra sesión. Lanzarlo con `timeout` y, si se cuelga, mirar si los PNG ya están escritos. Reescribe también los de `docs/guide/img`: si la interfaz no ha cambiado, `git restore docs/guide/img`.
 
 ### Auditoría 2026-07-02 (hallazgos pendientes)
 - [ ] Importar un CSV/TXT y parsearlo a items (entrada masiva de créditos). Pedido 2026-06-25, fuera del spec del inspector. Mitiga la regresión aceptada de tener que escribir el texto item a item en el inspector.
