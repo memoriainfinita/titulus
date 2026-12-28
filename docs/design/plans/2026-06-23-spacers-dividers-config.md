@@ -1,7 +1,5 @@
 # Espacios y separadores configurables + retirada de puntitos — Plan de implementación
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Hacer configurables el espacio (`spacer`) y el separador (`divider`) con defaults globales + override por item, y eliminar los puntitos de progreso del modo aparición.
 
 **Architecture:** Campos planos opcionales en `CreditItem` (override) y nuevos defaults en `CreditConfig` (global), resueltos por un módulo puro `separators.ts` (override ?? global), consumido por `ScrollCredits`. Un `merge` custom en el `persist` de zustand rellena los nuevos campos de config para estados ya guardados. UI en `CreditEditor` (panel por item) y `ConfigPanel` (globales).

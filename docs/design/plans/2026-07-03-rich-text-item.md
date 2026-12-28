@@ -1,14 +1,12 @@
 # Rich Text Item Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace the five typed text items with a single rich-text item whose fragments (runs) carry their own font, size, bold, italic and color, edited with TipTap in the inspector.
 
 **Architecture:** The document model is ours (`Rich` = lines → runs), stored on the item; TipTap only lives inside the inspector editor and is translated at the boundary by pure converters. Scenes render runs through a pure `RichText` component; typewriter and line-stagger operate on runs via pure helpers. Legacy item types are removed at the end, after the rich path is fully working (every task compiles green).
 
 **Tech Stack:** Next.js 16 / React 19 / TypeScript / Zustand / Vitest 4 + happy-dom / TipTap v3 (`@tiptap/react`, `@tiptap/extension-text-style` TextStyleKit).
 
-**Spec:** `docs/superpowers/specs/2026-07-03-rich-text-item-design.md`
+**Spec:** `docs/design/specs/2026-07-03-rich-text-item-design.md`
 
 ## Global Constraints
 

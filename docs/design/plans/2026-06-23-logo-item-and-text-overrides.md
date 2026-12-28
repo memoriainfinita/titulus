@@ -1,7 +1,5 @@
 # Logo/imagen + override por item en textos — Plan de implementación
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Añadir un tipo de item `image` (logo) con subida de archivo y mostrarlo en ambos modos, y permitir override por item de tamaño, color, fuente, interletraje e interlineado en los textos.
 
 **Architecture:** Campos planos opcionales en `CreditItem` y un default global en `CreditConfig`, resueltos por módulos puros (`textStyle.ts`, `image.ts`) que consumen los renderers (`ScrollCredits`, `AppearingCredits`). UI por item en `CreditEditor`, default global de ancho de logo en `ConfigPanel`. El override de texto se centraliza en `resolveTextStyle`, consumido por los tres puntos que hoy construyen estilo de texto inline.

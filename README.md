@@ -62,7 +62,7 @@ Los builds nativos (sharp, etc.) se autorizan en `pnpm-workspace.yaml` (`allowBu
 - `src/components/ui/`: componentes de shadcn/ui.
 - `docs/guide/`: la guía de uso. `scripts/screenshots.mjs` regenera sus capturas y la de este README.
 - `patches/`: parche de `@ffmpeg/ffmpeg` para que compile con Next 16.5.
-- `docs/superpowers/`: specs y planes de las features implementadas.
+- `docs/design/`: specs y planes de las features implementadas.
 
 ## Conexiones externas
 

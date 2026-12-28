@@ -1,7 +1,5 @@
 # User-Saved Presets Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Let the user save the current `config` as a named preset and reapply or delete it later, alongside the 6 fixed presets.
 
 **Architecture:** A new `userPresets: UserPreset[]` slice in the zustand store (persisted to localStorage, not exported with the project) plus three actions. The `PresetBar` component gains a "Mis presets" dropdown for apply/delete and a `Dialog` for naming on save.

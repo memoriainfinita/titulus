@@ -1,7 +1,5 @@
 # Línea a línea + timing de revelados — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Arreglar que las animaciones por intervalo (línea a línea y máquina de escribir) se reproduzcan de forma fiable en modo aparición, anclando revelado y avance al instante en que cada item se hace visible.
 
 **Architecture:** En `AppearingCredits`, el revelado pasa a ser propiedad de componentes hijos (`LinesItem`, `TypewriterItem`) que se montan solo cuando el item es visible (por `mode="wait"`); el avance se programa desde una señal de montaje (`shownTick`) emitida por un `MountSignal` común; cada aparición se identifica con `appearanceKey` para que loop y reinicio re-monten. El modo manual (export/scrub) sigue gobernado por el padre con helpers puros.

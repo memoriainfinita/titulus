@@ -1,7 +1,5 @@
 # Timeline, control de wrap y respeto de márgenes seguros — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Añadir línea de tiempo scrubbeable con saltos por item, control de wrap (no-envolver + ancho de caja) y un modo que constriñe el contenido a los márgenes título-seguros.
 
 **Architecture:** Lógica pura nueva en `src/lib/credit/` (resolvers testeables); los componentes `ScrollCredits`/`AppearingCredits` la consumen y exponen callbacks de progreso/índice sin re-renderizar por frame; `CreditPreview` orquesta la barra de tiempo y los toggles. Reutiliza el `manualProgress` (0-1) ya soportado por ambos componentes.

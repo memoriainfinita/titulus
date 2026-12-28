@@ -1,14 +1,12 @@
 # WebCodecs Export Engine Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace the FFmpeg-wasm export pipeline with a single-pass `toCanvas` → WebCodecs hardware encode via Mediabunny, MP4-only.
 
 **Architecture:** One interleaved loop per frame: deterministic `setManualProgress` render → html-to-image `toCanvas` → draw onto a persistent even-dimensioned staging canvas → `await CanvasSource.add()` (backpressure). Mediabunny (`Output` + `Mp4OutputFormat` + `BufferTarget`) muxes hardware-encoded H.264. No PNG step, no MEMFS, no unpkg, no frame accumulation.
 
 **Tech Stack:** Next.js 16 / React 19 / TypeScript, mediabunny (new dep), html-to-image (kept), Vitest 4 + happy-dom.
 
-Spec: `docs/superpowers/specs/2026-07-04-webcodecs-export-engine-design.md`
+Spec: `docs/design/specs/2026-07-04-webcodecs-export-engine-design.md`
 
 ## Global Constraints
 

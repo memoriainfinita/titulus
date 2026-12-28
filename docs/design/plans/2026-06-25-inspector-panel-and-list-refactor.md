@@ -1,7 +1,5 @@
 # Inspector contextual + lista pura — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Convertir el panel derecho en un inspector contextual (global sin selección, propiedades del item con selección), dejar el panel izquierdo como lista pura con inserción en hueco, y sincronizar selección/reproducción con la línea de tiempo (seek por doble clic + resalte del item activo derivado de la geometría real).
 
 **Architecture:** Reubicación de UI sin tocar la lógica de resolvers. La selección y la reproducción se comunican por la store (`selectedItemId`, `seekTarget`, `activeItemId`). El seek y el resalte en scroll derivan de offsets por item medidos en `ScrollCredits` y reportados a `CreditPreview`, vía helpers puros nuevos en `scroll.ts`. En aparición, el índice activo lo da `onIndexChange` sobre `getVisibleItems`.
