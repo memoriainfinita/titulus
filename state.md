@@ -3,6 +3,7 @@
 Lo que ya pasó está en `state-history.md`.
 
 ## Proyecto
+- **Fase:** publicado.
 - TITULUS (titulus, -i: inscripción, rótulo, título). Generador de títulos de crédito para vídeo. Nombre elegido 2026-09-13; hasta entonces "Credit Titles Studio" / "credits app".
 - Origen: app generada por z.ai, descargada como `.tar`. El `.tar` original y el backup del git de z.ai están en `.archive/zai/` (ignorado).
 - Repo publico `memoriainfinita/titulus`. App desplegada en GitHub Pages: https://memoriainfinita.github.io/titulus/ (workflow `.github/workflows/pages.yml`, se despliega en cada push a `main`).

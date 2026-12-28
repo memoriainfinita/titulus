@@ -1,4 +1,4 @@
-// Capturas para docs/guide, desde el export estático (`EXPORT=true pnpm build`) servido bajo /titulus/.
+// Capturas para el README y docs/guide, desde el export estático (`EXPORT=true pnpm build`) servido bajo /titulus/.
 // Firefox, en español, sin sonido. Se lanza a mano al cambiar la interfaz: `node scripts/screenshots.mjs`.
 // Necesita Playwright (no es dependencia del proyecto): PLAYWRIGHT apunta a su index.mjs.
 
@@ -8,6 +8,19 @@ const url = process.env.URL ?? 'http://127.0.0.1:4173/titulus/';
 const out = 'docs/guide/img/';
 const browser = await firefox.launch({ firefoxUserPrefs: { 'media.volume_scale': '0.0' } });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-ES' })).newPage();
+
+// La del README, al doble de resolución con los primeros créditos en pantalla.
+const hidpi = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-ES', deviceScaleFactor: 2 });
+const demo = await hidpi.newPage();
+await demo.goto(url);
+await demo.waitForTimeout(3000);
+const bar = demo.getByRole('slider', { name: 'Línea de tiempo' });
+const box = await bar.boundingBox();
+await bar.click({ position: { x: box.width * 0.27, y: box.height / 2 } });
+await demo.mouse.move(0, 0);
+await demo.waitForTimeout(1000);
+await demo.screenshot({ path: 'docs/titulus-demo.png' });
+await hidpi.close();
 
 await page.goto(url);
 await page.waitForTimeout(3000);

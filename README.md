@@ -15,7 +15,7 @@ Generador de títulos de crédito para vídeo. Se edita en vivo con vista previa
 
 - Items de texto rico (fuente, tamaño, negrita, cursiva y color por fragmento), espaciadores, separadores, logos e imágenes fijas sobre el scroll.
 - Configuración global y override por item: alineación, mayúsculas, sombra, blur, animación, pausa, velocidad de tecleo, ancho de caja, salto de línea.
-- Fuentes: Google Fonts, fuentes del sistema y archivos propios (ttf/otf/woff).
+- Fuentes: Google Fonts, fuentes del sistema y archivos propios (ttf/otf/woff/woff2).
 - Escenario con relaciones 16:9, 21:9, 4:3, 9:16, 1:1 o a medida; márgenes seguros como guía o como límite del contenido.
 - Línea de tiempo con scrub, salto por item y resalte del item activo en la lista.
 - Presets integrados (letra, colores y efectos) y presets propios (toda la configuración, guardados en el navegador).
@@ -60,11 +60,13 @@ Los builds nativos (sharp, etc.) se autorizan en `pnpm-workspace.yaml` (`allowBu
 - `src/lib/credit/`: tipos, store (Zustand, persistido en IndexedDB), historial de deshacer, reparación de datos importados, módulos puros de lógica (geometría de scroll, duraciones, resolvers de estilo, texto rico) y motores de exportación (`useVideoExport.ts` elige entre `webcodecsExport.ts`, `stripExport.ts` y la ruta FFmpeg).
 - `src/lib/i18n/`: los textos de la interfaz, un archivo por idioma.
 - `src/components/ui/`: componentes de shadcn/ui.
+- `docs/guide/`: la guía de uso. `scripts/screenshots.mjs` regenera sus capturas y la de este README.
+- `patches/`: parche de `@ffmpeg/ffmpeg` para que compile con Next 16.5.
 - `docs/superpowers/`: specs y planes de las features implementadas.
 
 ## Conexiones externas
 
-La app no envía datos del usuario a ningún sitio. Contacta con terceros solo para descargar recursos: `unpkg.com` (core de FFmpeg-wasm, solo al exportar con el motor FFmpeg) y `fonts.googleapis.com` / `fonts.gstatic.com` (Google Fonts, si se usan).
+La app no envía datos del usuario a ningún sitio. Contacta con terceros solo para descargar recursos: `unpkg.com` (core de FFmpeg-wasm, solo al exportar con el motor FFmpeg) y `fonts.googleapis.com` / `fonts.gstatic.com` (Google Fonts: al abrir la app, las de la lista de fuentes del proyecto, que de fábrica trae varias; al ver el catálogo, las muestras; y al exportar).
 
 ## Licencia
 

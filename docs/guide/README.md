@@ -29,7 +29,7 @@ Arrastra la pestaña de un panel para ponerlo al lado de otro, juntarlos en pest
 En «Modo de crédito» hay dos estilos:
 
 - **Scroll**: los créditos suben de abajo arriba, como el final de una película
-- **Aparición**: los elementos aparecen uno a uno con una animación (fade, slide, zoom, blur o máquina de escribir), con revelado línea a línea opcional
+- **Aparición**: los elementos aparecen uno a uno con una animación (fundido, deslizar, zoom, desenfoque o máquina de escribir), con revelado línea a línea opcional
 
 ![El modo Aparición, elegido en la configuración](img/aparicion.png)
 
